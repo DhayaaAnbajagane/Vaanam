@@ -5,6 +5,7 @@ import multiprocessing as mp
 from astropy import constants as const
 from astropy import units as u
 import joblib
+from tqdm import tqdm
 
 
 def kappa_prefactor(H0, om0, length_unit='Mpc'):
@@ -20,8 +21,7 @@ def kappa_prefactor(H0, om0, length_unit='Mpc'):
 
     bit_with_units = H0.to(u.s ** -1)/const.c.to(str(length_unit + '/s'))
 
-    return 3/2 * om0 * bit_with_units * bit_with_units
-
+    return (3/2 * om0 * bit_with_units * bit_with_units).value
 
 def raytrace_integration(kappa_prefactor, density_shells, a_centre, comoving_edges):
     """
@@ -34,8 +34,6 @@ def raytrace_integration(kappa_prefactor, density_shells, a_centre, comoving_edg
     :return: convergence kappa map
     """
 
-    assert density_shells.shape[1] + 1 == comoving_edges.shape[0]
-
     dr_array = comoving_edges[1:] - comoving_edges[:-1]
     comoving_max = comoving_edges[-1]
     comoving_centre = 0.5*(comoving_edges[:-1] + comoving_edges[1:])
@@ -43,22 +41,26 @@ def raytrace_integration(kappa_prefactor, density_shells, a_centre, comoving_edg
     #Lensing efficiency kernel
     comoving_prefactors = dr_array * (comoving_max - comoving_centre) * comoving_centre / (comoving_max * a_centre)
     comoving_prefactors *= kappa_prefactor
-
-    return np.sum(comoving_prefactors * density_shells, axis=1).value
+    
+    K = 0
+    for i in range(density_shells.shape[0]):
+        K += comoving_prefactors[i]*density_shells[i]
+        
+    return K
 
 
 class MakeKappa(object):
 
-    def __init__(self, OmegaM, h, w0, z_bin_edges):
+    def __init__(self, OmegaM, h, w0, z_bin_edges, njobs = -1):
 
         self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
         self.z_bin_edges    = z_bin_edges
 
         z = np.linspace(min(self.z_bin_edges), max(self.z_bin_edges), 10_000)
-        d = self.cosmo_fiducial.comoving_distance(z)
-        reverse_interp  = interpolate.CubicSplineInterpolator(d, z)
+        d = self.cosmo_fiducial.comoving_distance(z).value
+        reverse_interp  = interpolate.CubicSpline(d, z)
 
-        comoving_edges  = self.cosmo_fiducial.comoving_distance(z_bin_edges)
+        comoving_edges  = self.cosmo_fiducial.comoving_distance(z_bin_edges).value
         comoving_center = (comoving_edges[1:] + comoving_edges[:-1])/2
         z_center        = reverse_interp(comoving_edges) #Get redshift at the central radius of each radial shell
 
@@ -67,28 +69,36 @@ class MakeKappa(object):
 
         self.kappa_pref_evaluated = kappa_prefactor(self.cosmo_fiducial.H0, self.cosmo_fiducial.Om0, length_unit = 'Mpc')
         
+        self.njobs = njobs
+        
         
     def process(self, density_shells):
 
-        kappa_lensing  = np.zeros_like(density_shells, dtype = np.float32)
-        density_shells = mp.RawArray(density_shells)
+        shared_array = mp.RawArray('f', density_shells.size)
+        shared_array = np.frombuffer(shared_array, dtype=np.float32).reshape(density_shells.shape)
+        shared_array[:] = density_shells[:]; del density_shells
+    
+    
+        def single_run(i):
 
-        jobs = [joblib.delayed(self.single_run)(i, density_shells) for i in np.arange(density_shells.shape[0])]
+            m = raytrace_integration(kappa_prefactor = self.kappa_pref_evaluated, 
+                                     density_shells = shared_array[:i + 1],
+                                     a_centre = 1/(1 + self.z_center[:i+1]),
+                                     comoving_edges = self.comoving_edges[:i + 2])
+
+            return i, m
+
+        
+        jobs = [joblib.delayed(single_run)(i) for i in np.arange(shared_array.shape[0])]
 
         with joblib.parallel_backend("loky"):
             outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
-
+        
+        shape = shared_array.shape; del shared_array
+        
+        kappa_lensing = np.zeros(shape, dtype = np.float32)
+        
         for o in outputs:
             kappa_lensing[o[0], :] = o[1]
 
         return kappa_lensing
-    
-    
-    def single_run(self, i, density_shells):
-
-        m = raytrace_integration(kappa_prefactor = self.kappa_pref_evaluated, 
-                                 density_shells = density_shells[:i + 1].T,
-                                 a_centre = 1/(1 + self.z_centre[:i+1]),
-                                 comoving_edges = self.comoving_edges[:i + 2])
-
-        return i, m
