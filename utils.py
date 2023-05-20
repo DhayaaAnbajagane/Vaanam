@@ -129,7 +129,7 @@ class MakeTomographicBins(object):
         return tomo_bins
     
 
-def process_pkdgrav_halos(self, halos, OmegaM, h, w0, Boxsize_Mpc):
+def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):
 
 
     cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
