@@ -7,6 +7,8 @@ from astropy import units as u
 import joblib
 from tqdm import tqdm
 
+from .utils import MakeTomographicBins
+
 
 def kappa_prefactor(H0, om0, length_unit='Mpc'):
     """
@@ -48,8 +50,7 @@ def raytrace_integration(kappa_prefactor, density_shells, a_centre, comoving_edg
         
     return K
 
-
-class MakeKappa(object):
+class MakeKappaShells(object):
 
     def __init__(self, OmegaM, h, w0, z_bin_edges, njobs = -1):
 
@@ -102,3 +103,70 @@ class MakeKappa(object):
             kappa_lensing[o[0], :] = o[1]
 
         return kappa_lensing
+    
+
+class MakeKappaBins(MakeTomographicBins):
+
+    def process(self, kappa_shells):
+
+        super().some_function(kappa_shells)
+
+
+class MakeNoiseFromCat(object):
+
+    def __init__(self, ra, dec, e1, e2, w = None, NSIDE = 1024):
+
+        self.NSIDE = NSIDE
+
+        self.pix = hp.ang2pix(self.NSIDE, ra, dec, lonlat = True)
+        
+        self.unique_pix, self.idx_rep = np.unique(pix, return_inverse=True)
+
+        del ra, dec
+
+
+        if w is None: w = 1
+        self.w = w
+        self.n_map = np.zeros(hp.nside2npix(self.NSIDE))
+        self.n_map[unique_pix]  += np.bincount(self.idx_rep, weights = self.w)
+
+        #Only select pixels where we have at least a single galaxy
+        #Rest will have zero ellipticity by default
+        self.mask_sims = self.n_map != 0.
+
+
+    def process(self, seed):
+
+        
+        rot_angle = np.random.default_rng(seed).random(self.e1.size)*2*np.pi
+        e1, e2    = self.rotate_ellipticities(self.e1, self.e2, rot_angle)
+
+        e1_map = np.zeros(hp.nside2npix(self.NSIDE))
+        e2_map = np.zeros(hp.nside2npix(self.NSIDE))
+
+        #Math for getting the weighted shape average per pixel
+        e1_map[self.unique_pix] += np.bincount(self.idx_rep, weights = e1 * w)
+        e2_map[self.unique_pix] += np.bincount(self.idx_rep, weights = e2 * w)
+
+        e1_map[self.mask_sims] = e1_map[self.mask_sims]/(self.n_map[self.mask_sims])
+        e2_map[self.mask_sims] = e2_map[self.mask_sims]/(self.n_map[self.mask_sims])
+
+
+        return e1_map, e2_map
+    
+
+    def rotate_ellipticities(self, e1, e2, rot_angle):
+        """
+        Random rotate ellipticities e1 and e2 over
+        angles given in `rot_angle`, which is in
+        units of radians
+        """
+
+        #Rotate galaxy shapes randomly
+        cos = np.cos(rot_angle)
+        sin = np.sin(rot_angle)
+
+        e1_new = + e1 * cos + e2 * sin
+        e2_new = - e1 * sin + e2 * cos
+
+        return e1_new, e2_new
