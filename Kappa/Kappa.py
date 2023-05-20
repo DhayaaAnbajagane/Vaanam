@@ -7,7 +7,7 @@ from astropy import units as u
 import joblib
 from tqdm import tqdm
 
-from .utils import MakeTomographicBins
+from ..utils import MakeTomographicBins
 
 
 def kappa_prefactor(H0, om0, length_unit='Mpc'):
@@ -63,7 +63,7 @@ class MakeKappaShells(object):
 
         comoving_edges  = self.cosmo_fiducial.comoving_distance(z_bin_edges).value
         comoving_center = (comoving_edges[1:] + comoving_edges[:-1])/2
-        z_center        = reverse_interp(comoving_edges) #Get redshift at the central radius of each radial shell
+        z_center        = reverse_interp(comoving_center) #Get redshift at the central radius of each radial shell
 
         self.comoving_edges = comoving_edges
         self.z_center       = z_center
@@ -93,14 +93,10 @@ class MakeKappaShells(object):
         jobs = [joblib.delayed(single_run)(i) for i in np.arange(shared_array.shape[0])]
 
         with joblib.parallel_backend("loky"):
-            outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
-        
-        shape = shared_array.shape; del shared_array
-        
-        kappa_lensing = np.zeros(shape, dtype = np.float32)
-        
-        for o in outputs:
-            kappa_lensing[o[0], :] = o[1]
+            outputs       = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)    
+            shape         = shared_array.shape; del shared_array
+            kappa_lensing = np.zeros(shape, dtype = np.float32)    
+            for o in outputs: kappa_lensing[o[0], :] = o[1]
 
         return kappa_lensing
     

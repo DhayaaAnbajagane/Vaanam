@@ -1,5 +1,5 @@
 from .Kappa import MakeKappaBins
-from .utils import MakeTomographicBins, kappa_to_shear
+from ..utils import MakeTomographicBins, kappa_to_shear
 import numpy as np
 import healpy as hp
 import joblib
