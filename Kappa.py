@@ -124,7 +124,6 @@ class MakeNoiseFromCat(object):
 
         del ra, dec
 
-
         if w is None: w = 1
         self.w = w
         self.n_map = np.zeros(hp.nside2npix(self.NSIDE))
