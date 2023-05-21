@@ -1,5 +1,5 @@
 from .Kappa import MakeKappaBins
-from ..utils import MakeTomographicBins, kappa_to_shear
+from ..utils import MakeTomographicBins, kappa_to_shear, shear_to_kappa
 import numpy as np
 import healpy as hp
 import joblib
@@ -80,7 +80,9 @@ class MakeShearBinsSC(MakeTomographicBins):
             g1 /= d
             g2 /= d
 
-            return i, g1, g2, d
+            k = shear_to_kappa(g1, g2)
+
+            return i, k, d
 
         jobs = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
 
@@ -89,16 +91,14 @@ class MakeShearBinsSC(MakeTomographicBins):
         
         shape = shared_gamma1.shape; del shared_gamma1, shared_gamma2,  shared_density
 
-        g1 = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
-        g2 = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
-        d  = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
+        k = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
+        d = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
         
         for o in outputs:
-            g1[o[0], :] = o[1]
-            g2[o[0], :] = o[2]
-            d[o[0], :]  = o[3]
+            k[o[0], :] = o[1]
+            d[o[0], :] = o[2]
 
-        return g1, g2, d
+        return k, d
 
 
 class MakeSCNoise(object):
