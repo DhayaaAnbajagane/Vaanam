@@ -1,1 +1,1 @@
-from . import HaloLightCone
+from . import HaloLightcone
