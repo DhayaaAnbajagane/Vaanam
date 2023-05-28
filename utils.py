@@ -3,26 +3,29 @@ from scipy import interpolate
 import multiprocessing as mp
 import joblib
 
-def integrated_weights(z_out_edges, z_in_centre, nz_input):
+def integrated_weights(nz_input, z_in_center, z_out_edges):
     """
-    Takes input n(z) sampled at z_samp_centre
+    Takes input n(z) sampled at z_in_center
     and provides properly integrated weights
     within each of the z-bins
     :param z_out_edges: new z values for n(z)
-    :param z_in_centre: original z values for n(z)
+    :param z_in_center: original z values for n(z)
     :param nz_input: original n(z)
     :return: new n(z)
     """
 
-    nz_input  = interpolate.CubicSpline(z_in_centre, nz_input, bounds_error = False, fill_value = 0.)
-    norm      = nz_input.integrate(z_out_edges[0], z_out_edges[-1])
+    nz_input  = interpolate.interp1d(z_in_center, nz_input, kind = 'cubic', bounds_error = False, fill_value = 0.)
+    z_norm    = np.linspace(z_in_center[0], z_in_center[-1], 1000)
+    norm      = np.trapz(nz_input(z_norm), z_norm, axis = -1)
     nz_output = np.empty(z_out_edges.size - 1)
 
     for i in range(nz_output.size):
-
-        nz_output[i] = nz_input.integrate(z_out_edges[i], z_out_edges[i + 1])/norm
+        
+        z_bin = np.linspace(z_out_edges[i], z_out_edges[i + 1], 1000)
+        nz_output[i] = np.trapz(nz_input(z_bin), z_bin, axis = -1)/norm
 
     return nz_output
+
 
 def kappa_to_shear(self, kappaE, kappaB, lmax = None):
     """
@@ -82,22 +85,22 @@ def shear_to_kappa(self, gamma1, gamma2, lmax = None):
 
 class MakeTomographicBins(object):
 
-    def __init__(self, n_of_z, z_in_centre, z_out_edges):
+    def __init__(self, n_of_z, z_in_center, z_out_edges):
 
         '''
         n_of_z: n(z) distribution of the source galaxies
-        z_in_centre: the redshift of each point in n(z)
+        z_in_center: the redshift of each point in n(z)
         z_out_edges: the start/ed redshift of each shell in the output,
                      so of the kappa shells
         '''
 
         self.n_of_z      = n_of_z
-        self.z_in_centre = z_in_centre
+        self.z_in_center = z_in_center
         self.z_out_edges = z_out_edges
         self.njobs       = len(n_of_z)
 
         #Integrate weights for what we need
-        self.n_of_z      = np.array([integrated_weights(z_in_centre, z_out_edges, self.n_of_z[i]) for i in len(self.n_of_z)])
+        self.n_of_z      = np.array([integrated_weights(self.n_of_z[i], z_in_center, z_out_edges) for i in range(len(self.n_of_z))])
 
 
     def process(self, shells):

@@ -25,6 +25,7 @@ def kappa_prefactor(H0, om0, length_unit='Mpc'):
 
     return (3/2 * om0 * bit_with_units * bit_with_units).value
 
+
 def raytrace_integration(kappa_prefactor, density_shells, a_centre, comoving_edges):
     """
     This function evaluates the Born weak lensing integral
@@ -105,7 +106,7 @@ class MakeKappaBins(MakeTomographicBins):
 
     def process(self, kappa_shells):
 
-        super().some_function(kappa_shells)
+        super().process(kappa_shells)
 
 
 class MakeNoiseFromCat(object):
