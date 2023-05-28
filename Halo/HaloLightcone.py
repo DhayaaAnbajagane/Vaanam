@@ -143,4 +143,4 @@ class MakeNumberDensityBins(MakeTomographicBins):
 
     def process(self, number_density_shells):
 
-        super().process(number_density_shells)
+        return super().process(number_density_shells)

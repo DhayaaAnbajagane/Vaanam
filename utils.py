@@ -15,13 +15,13 @@ def integrated_weights(nz_input, z_in_center, z_out_edges):
     """
 
     nz_input  = interpolate.interp1d(z_in_center, nz_input, kind = 'cubic', bounds_error = False, fill_value = 0.)
-    z_norm    = np.linspace(z_in_center[0], z_in_center[-1], 1000)
+    z_norm    = np.linspace(z_in_center[0], z_in_center[-1], 1_000)
     norm      = np.trapz(nz_input(z_norm), z_norm, axis = -1)
     nz_output = np.empty(z_out_edges.size - 1)
 
     for i in range(nz_output.size):
         
-        z_bin = np.linspace(z_out_edges[i], z_out_edges[i + 1], 1000)
+        z_bin = np.linspace(z_out_edges[i], z_out_edges[i + 1], 1_000)
         nz_output[i] = np.trapz(nz_input(z_bin), z_bin, axis = -1)/norm
 
     return nz_output
@@ -85,7 +85,7 @@ def shear_to_kappa(self, gamma1, gamma2, lmax = None):
 
 class MakeTomographicBins(object):
 
-    def __init__(self, n_of_z, z_in_center, z_out_edges):
+    def __init__(self, n_of_z, z_in_center, z_out_edges, njobs = -1):
 
         '''
         n_of_z: n(z) distribution of the source galaxies
@@ -97,7 +97,7 @@ class MakeTomographicBins(object):
         self.n_of_z      = n_of_z
         self.z_in_center = z_in_center
         self.z_out_edges = z_out_edges
-        self.njobs       = len(n_of_z)
+        self.njobs       = len(n_of_z) if len(n_of_z) < joblib.externals.loky.cpu_count() else joblib.externals.loky.cpu_count()
 
         #Integrate weights for what we need
         self.n_of_z      = np.array([integrated_weights(self.n_of_z[i], z_in_center, z_out_edges) for i in range(len(self.n_of_z))])
@@ -105,28 +105,21 @@ class MakeTomographicBins(object):
 
     def process(self, shells):
 
-        shared_array = mp.RawArray('f', shells.size)
-        shared_array = np.frombuffer(shared_array, dtype=np.float32).reshape(shells.shape)
-        shared_array[:] = shells[:]; del shells
-    
-    
-        def single_run(i):
+        def single_run(i, shells):
 
             output  = 0
             weights = self.n_of_z[i]
 
-            for k_i in range(shared_array.shape[0]):                
-                output = shared_array[k_i]*weights[k_i]
+            for k_i in range(shells.shape[0]):                
+                output += shells[k_i]*weights[k_i]
 
             return i, output
 
-        
-        jobs = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
+        jobs = [joblib.delayed(single_run)(i, shells) for i in np.arange(len(self.n_of_z))]
 
         with joblib.parallel_backend("loky"):
             outputs   = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
-            shape     = shared_array.shape; del shared_array
-            tomo_bins = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
+            tomo_bins = np.zeros([len(self.n_of_z), shells.shape[1]], dtype = np.float32)
             for o in outputs: tomo_bins[o[0], :] = o[1]
 
         return tomo_bins

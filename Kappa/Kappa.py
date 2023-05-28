@@ -75,27 +75,22 @@ class MakeKappaShells(object):
         
         
     def process(self, density_shells):
-
-        shared_array = mp.RawArray('f', density_shells.size)
-        shared_array = np.frombuffer(shared_array, dtype=np.float32).reshape(density_shells.shape)
-        shared_array[:] = density_shells[:]; del density_shells
-    
     
         def single_run(i):
 
             m = raytrace_integration(kappa_prefactor = self.kappa_pref_evaluated, 
-                                     density_shells = shared_array[:i + 1],
+                                     density_shells = density_shells[:i + 1],
                                      a_centre = 1/(1 + self.z_center[:i+1]),
                                      comoving_edges = self.comoving_edges[:i + 2])
 
             return i, m
 
         
-        jobs = [joblib.delayed(single_run)(i) for i in np.arange(shared_array.shape[0])]
+        jobs = [joblib.delayed(single_run)(i) for i in np.arange(density_shells.shape[0])]
 
         with joblib.parallel_backend("loky"):
             outputs       = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)    
-            shape         = shared_array.shape; del shared_array
+            shape         = density_shells.shape;
             kappa_lensing = np.zeros(shape, dtype = np.float32)    
             for o in outputs: kappa_lensing[o[0], :] = o[1]
 
@@ -106,7 +101,7 @@ class MakeKappaBins(MakeTomographicBins):
 
     def process(self, kappa_shells):
 
-        super().process(kappa_shells)
+        return super().process(kappa_shells)
 
 
 class MakeNoiseFromCat(object):
