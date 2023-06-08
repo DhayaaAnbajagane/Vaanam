@@ -29,7 +29,7 @@ def integrated_weights(nz_input, z_in_center, z_out_edges):
     return nz_output
 
 
-def kappa_to_shear(self, kappaE, kappaB, lmax = None):
+def kappa_to_shear(kappaE, kappaB, lmax = None):
     """
     Provide E modes and B modes of specific kappa map
     Returns gamma1 and gamma2. Uses KS inversion
@@ -57,7 +57,7 @@ def kappa_to_shear(self, kappaE, kappaB, lmax = None):
     return gamma1, gamma2
 
 
-def shear_to_kappa(self, gamma1, gamma2, lmax = None):
+def shear_to_kappa(gamma1, gamma2, lmax = None):
 
     '''
     Takes in g1 and g2 maps and returns kappa alms (unsmoothed).
@@ -179,3 +179,32 @@ def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):
     Catalog['M']     = np.log10(halos['fMAss']*particle_mass)
 
     return Catalog
+
+
+def rotate_map(maps, rot_angles, nside, flip=False):
+    
+    alpha, delta = hp.pix2ang(nside, np.arange(maps.shape[1]))
+    rot = hp.rotator.Rotator(rot=rot_angles, deg=True)
+    rot_alpha, rot_delta = rot(alpha, delta)
+    if flip:
+        rot_i = hp.ang2pix(nside, np.pi - rot_alpha, rot_delta)
+    else:
+        rot_i = hp.ang2pix(nside, rot_alpha,         rot_delta)
+    rot_map = np.zeros_like(maps)
+    rot_map[:, rot_i] =  maps[:, np.arange(maps.shape[1])]
+    return rot_map
+
+def rotate_like_des(maps, rot_number):
+    
+    NSIDE = hp.npix2nside(maps.shape[1])
+
+    if rot_number == 0:
+        pass
+    elif rot_number == 1:
+        maps = rotate_map(maps, [180, 0, 0], NSIDE, flip=False)
+    elif rot_number == 2:
+        maps = rotate_map(maps, [90, 0, 0],  NSIDE, flip=True)
+    elif rot_number == 3:
+        maps = rotate_map(maps, [270, 0, 0], NSIDE, flip=True)
+
+    return maps

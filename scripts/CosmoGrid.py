@@ -1,6 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-import sys, subprocess as sp
+import sys, os, subprocess as sp
 
 sys.path.insert(0, '/home/dhayaa/Desktop/Quijote/')
 sys.path.insert(0, '/home/dhayaa/Desktop/Quijote/Sim2Stat/')
@@ -12,14 +12,23 @@ import yaml
 
 import argparse
 
-from MapMaker.Kappa import Kappa
+from MapMaker.Kappa import Kappa, MakeMapFromCat
+from MapMaker.utils import rotate_like_des, kappa_to_shear
 
 my_parser = argparse.ArgumentParser()
 
-my_parser.add_argument('--RunDirectory', action='store', type = str, required = True)
+my_parser.add_argument('--RunDirectory',  action='store', type = str, required = True)
+my_parser.add_argument('--OutDirectory',  action='store', type = str, required = True)
+my_parser.add_argument('--Nrealizations', action='store', type = int, default  = 1) #Number of noise realizations per run
 
 args = vars(my_parser.parse_args())
 
+#First unpack all tar files
+tar_filelist = glob.glob(args['RunDirectory'] + '/*tar.gz')
+for t in tar_filelist:
+    sp.run('tar -xvzf %s -C %s' % (t, args['RunDirectory']), shell = True)
+
+run_name = os.path.basename(os.path.dirname(tar_filelist[0])) #Get path name
 
 #Load shells + params
 f = np.load(args['RunDirectory'] + '/compressed_shells.npz')
@@ -55,4 +64,42 @@ for ix in range(4):
 X = Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges)
 k = X.process(k)
 
-np.save(args['RunDirectory'] + '/KappaMaps_DESY3', k)
+Mask = hp.read_map('/project2/chihway/dhayaa/kNN/DES_Data/Mask_DESY3_N1024.fits', dtype = bool, field = None)
+Mask = hp.ud_grad(Mask, 2048) #Convert from 1024 -->  2048
+
+#Load noise for DES 
+NoiseRunner = []
+for bin_ind in range(4):
+    
+    cat = np.load('/project2/chihway/dhayaa/kNN/DES_Data/catalog_bin%d.npy' % bin_ind) #Load metacal catalog
+    
+    tmp = MakeMapFromCat(cat['ra'], cat['dec'], cat['e1'], cat['e2'], cat['w'], NSIDE = 2048)
+    NoiseRunner.append(tmp)
+
+del cat
+
+#Save the indices
+np.save(args['OutDirectory'] + '/Indices', np.where(Mask)[0])
+
+for i in range(args['Nrealizations']):
+
+    #You can rotate 4 times to get 4 DES footprints per map
+    for j in range(4):
+
+        k_tmp  = rotate_like_des(k, j)
+
+        Out = np.zeros([4, 2, np.sum(Mask)], dtype = np.float32)
+        for b in range(4):
+            e1_tmp, e2_tmp = kappa_to_shear(k_tmp[b], np.zeros_like(k_tmp[b]))
+            
+            N = NoiseRunner[bin].process(np.random.randint(0, 2**63), norand = False)
+            e1_tmp += N[0]
+            e2_tmp += N[1]
+            
+            e1_tmp -= np.mean(e1_tmp[:, Mask])
+            e2_tmp -= np.mean(e2_tmp[:, Mask])
+            
+            Out[b, 0] = e1_tmp
+            Out[b, 1] = e2_tmp
+
+        np.save(args['OutDirectory'] + '/ShearMaps_DESY3_%s_ncut%d_nreal%s' % (run_name, j, i), k)
