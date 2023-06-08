@@ -1,80 +1,66 @@
-from .Kappa import MakeKappaBins
 from ..utils import MakeTomographicBins, kappa_to_shear, shear_to_kappa
 import numpy as np
-import healpy as hp
 import joblib
-import multiprocessing as mp
 
 
+class MakeKappaBinsSC(MakeTomographicBins):
 
-class MakeDensityBins(MakeTomographicBins):
+    def __init__(self, n_of_z, z_in_centre, z_out_edges, source_galaxy_bias, njobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
-    def process(self, density_shells):
-
-        super().some_function(density_shells)
-
-
-class MakeShearBinsSC(MakeTomographicBins):
-
-    def __init__(self, n_of_z, z_in_centre, z_out_edges, source_galaxy_bias):
-
-        if isinstance(source_galaxy_bias, [float, int]):
-            self.bias = np.ones(len(n_of_z)) * source_galaxy_bias
-
-        elif isinstance(source_galaxy_bias, [list, np.ndarray]):
-            assert len(n_of_z) == len(source_galaxy_bias), "The number of bins for n(z) is different from number of bias values"
-            self.bias = source_galaxy_bias
+        self.bias = source_galaxy_bias #Either single number used for all shells, or a redshift-dependent number
         
-        super().__init__(n_of_z, z_in_centre, z_out_edges)
-
+        super().__init__(n_of_z, z_in_centre, z_out_edges, njobs, tmp_path, max_nbytes, verbose)
+    
 
     def process(self, kappa_shells, density_shells):
 
-        shared_kappa = mp.RawArray('f', kappa_shells.size)
-        shared_kappa = np.frombuffer(shared_kappa, dtype=np.float32).reshape(kappa_shells.shape)
-        shared_kappa[:] = kappa_shells[:]; del kappa_shells
+        #Check if input bias is consistent with shells
+        if isinstance(self.bias, [float, int]):
+            self.bias = np.ones(kappa_shells.shape[0]) * self.bias
 
-        shared_gamma1 = mp.RawArray('f', kappa_shells.size)
-        shared_gamma1 = np.frombuffer(shared_kappa, dtype=np.float32).reshape(kappa_shells.shape)
+        elif isinstance(self.bias, [list, np.ndarray]):
+            assert kappa_shells.shape[0] == len(self.bias), "The number of bins for n(z) is different from number of bias values"
 
-        shared_gamma2 = mp.RawArray('f', kappa_shells.size)
-        shared_gamma2 = np.frombuffer(shared_kappa, dtype=np.float32).reshape(kappa_shells.shape)
-
-        shared_density = mp.RawArray('f', density_shells.size)
-        shared_density = np.frombuffer(shared_density, dtype=np.float32).reshape(density_shells.shape)
-        shared_density[:] = density_shells[:]; del density_shells
-
-        zero_Bmodes = np.zeros_like(kappa_shells[0]) #To use for kappa_Bmodes, which are always zero for noiseless array
 
         #First convert kappa to gamma
-        def convert_kappa(i):
+        #Source clustering needs to be applied to the shear field,
+        #not the convergence field.
+        gamma1 = np.zeros_like(kappa_shells)
+        gamma2 = np.zeros_like(kappa_shells)
 
-            for k_i in range(shared_kappa.shape[0]):               
-                g1, g2 = kappa_to_shear(shared_kappa[k_i], zero_Bmodes)
+        zero_Bmodes = np.zeros_like(kappa_shells[0]) #To use for kappa_Bmodes, which are always zero for noiseless array
+        
+        def convert_kappa(i, k):
+
+            for k_i in range(k.size):               
+                g1, g2 = kappa_to_shear(k, zero_Bmodes)
 
             return i, g1, g2
 
-        jobs = [joblib.delayed(convert_kappa)(i) for i in np.arange(shared_kappa.shape[0])]
 
+        #Run in parallel
         with joblib.parallel_backend("loky"):
-            outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
+
+            jobs    = [joblib.delayed(convert_kappa)(i, kappa_shells[i]) for i in np.arange(kappa_shells.shape[0])]        
+            outputs = self.JoblibParallel(jobs)
             
-            del shared_kappa
+            del kappa_shells
 
             for o in outputs:
-                shared_gamma1[o[0], :] = o[1]
-                shared_gamma2[o[0], :] = o[2]
+                gamma1[o[0], :] = o[1]
+                gamma2[o[0], :] = o[2]
         
 
+        #Now assemble the shear fields into tomographic bins
         def single_run(i):
 
             g1, g2, d = 0, 0, 0
             weights = self.n_of_z[i]
 
-            for k_i in range(shared_gamma1.shape[0]):           
-                w_i = weights[k_i] * (1 + self.b[i] * shared_density[k_i])    
-                g1 += shared_gamma1[k_i]  * w_i
-                g2 += shared_gamma2[k_i]  * w_i
+            for k_i in range(gamma1.shape[0]):           
+                w_i = weights[k_i] * (1 + self.b[i] * density_shells[k_i])    
+                g1 += gamma1[k_i]  * w_i
+                g2 += gamma2[k_i]  * w_i
                 d  += w_i
 
             g1 /= d
@@ -84,19 +70,19 @@ class MakeShearBinsSC(MakeTomographicBins):
 
             return i, k, d
 
-        jobs = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
-
+        
         with joblib.parallel_backend("loky"):
-            outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
+            jobs    = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
+            outputs = self.JoblibParallel(jobs)
         
-        shape = shared_gamma1.shape; del shared_gamma1, shared_gamma2,  shared_density
+            shape   = gamma1.shape; del gamma1, gamma2, density_shells
 
-        k = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
-        d = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
-        
-        for o in outputs:
-            k[o[0], :] = o[1]
-            d[o[0], :] = o[2]
+            k = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
+            d = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
+            
+            for o in outputs:
+                k[o[0], :] = o[1]
+                d[o[0], :] = o[2]
 
         return k, d
 
@@ -108,6 +94,10 @@ class MakeSCNoise(object):
         self.method = method
 
     def process(self, gamma1_noise, gamma2_noise, density_weights, n_map = None):
+        '''
+        No need to parallelize this function since it doesn't loop over N shells anywhere.
+        So it's already a quick calculation
+        '''
 
         for i in range(len(gamma1_noise)):
 

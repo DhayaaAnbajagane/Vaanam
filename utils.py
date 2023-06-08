@@ -1,7 +1,9 @@
 import numpy as np
+import healpy as hp
 from scipy import interpolate
-import multiprocessing as mp
-import joblib
+import joblib, os
+from astropy import units as u
+from astropy.cosmology import FlatwCDM
 
 def integrated_weights(nz_input, z_in_center, z_out_edges):
     """
@@ -54,6 +56,7 @@ def kappa_to_shear(self, kappaE, kappaB, lmax = None):
 
     return gamma1, gamma2
 
+
 def shear_to_kappa(self, gamma1, gamma2, lmax = None):
 
     '''
@@ -83,9 +86,33 @@ def shear_to_kappa(self, gamma1, gamma2, lmax = None):
     return E_map, B_map
 
 
-class MakeTomographicBins(object):
+class BaseMemmapParallel(object):
 
-    def __init__(self, n_of_z, z_in_center, z_out_edges, njobs = -1):
+    def __init__(self, njobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+
+        '''
+        Base class for initializing parallel functions with memory mapping
+        '''
+
+        self.njobs       = njobs if njobs > 0 else joblib.externals.loky.cpu_count()
+        self.tmp_path    = os.environ['TMPDIR'] if tmp_path is None else tmp_path #Path to use for memmapping
+        self.max_nbytes  = max_nbytes
+        self.verbose     = verbose
+
+    def JoblibParallel(self, shells):
+
+       Runner = joblib.Parallel(n_jobs      = self.njobs, 
+                                verbose     = self.verbose, 
+                                max_nbytes  = self.max_nbytes, #Max size before we start using memory mapping
+                                temp_folder = self.tmp_path, #Temporary path used to store memmaped array
+                                mmap_mode   = 'r')  #explicitly ask for 'r' mode so passed array can never be written into in parallel
+       
+       return Runner
+    
+
+class MakeTomographicBins(BaseMemmapParallel):
+
+    def __init__(self, n_of_z, z_in_center, z_out_edges, njobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         '''
         n_of_z: n(z) distribution of the source galaxies
@@ -94,13 +121,15 @@ class MakeTomographicBins(object):
                      so of the kappa shells
         '''
 
+        njobs = njobs if njobs > 0 else joblib.externals.loky.cpu_count()
+
+        super().__init__(njobs, tmp_path, verbose)
+
         self.n_of_z      = n_of_z
         self.z_in_center = z_in_center
         self.z_out_edges = z_out_edges
-        self.njobs       = len(n_of_z) if len(n_of_z) < joblib.externals.loky.cpu_count() else joblib.externals.loky.cpu_count()
-
-        #Integrate weights for what we need
-        self.n_of_z      = np.array([integrated_weights(self.n_of_z[i], z_in_center, z_out_edges) for i in range(len(self.n_of_z))])
+        self.njobs       = len(n_of_z) if len(n_of_z) < njobs else njobs #Don't want to run more processes than tomo bins
+        self.n_of_z      = np.array([integrated_weights(self.n_of_z[i], z_in_center, z_out_edges) for i in range(len(self.n_of_z))]) #Integrated nz within our bin widths
 
 
     def process(self, shells):
@@ -115,10 +144,9 @@ class MakeTomographicBins(object):
 
             return i, output
 
-        jobs = [joblib.delayed(single_run)(i, shells) for i in np.arange(len(self.n_of_z))]
-
         with joblib.parallel_backend("loky"):
-            outputs   = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
+            jobs      = [joblib.delayed(single_run)(i, shells) for i in np.arange(len(self.n_of_z))]
+            outputs   = self.JoblibParallel(jobs)
             tomo_bins = np.zeros([len(self.n_of_z), shells.shape[1]], dtype = np.float32)
             for o in outputs: tomo_bins[o[0], :] = o[1]
 
@@ -126,7 +154,6 @@ class MakeTomographicBins(object):
     
 
 def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):
-
 
     cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
 
@@ -142,13 +169,13 @@ def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):
     #Positions go from -0.5 < r < 0.5 in box units.
     #Need to transform to Mpc/h units, 0 < r < L_box
     #All distances are comoving Mpc (not Mpc/h)
-    halo_center = Boxsize * (halos["rPot"] + halos["rcen"] + 0.5)
+    halo_center = Boxsize_Mpc * (halos["rPot"] + halos["rcen"] + 0.5)
     halo_center = np.array(halo_center)
     Catalog['x'] = halo_center[:,0]
     Catalog['y'] = halo_center[:,1]
     Catalog['z'] = halo_center[:,2]
 
-    Catalog['rhalf'] = Boxsize * halos["rMax"]
+    Catalog['rhalf'] = Boxsize_Mpc * halos["rMax"]
     Catalog['M']     = np.log10(halos['fMAss']*particle_mass)
 
     return Catalog
