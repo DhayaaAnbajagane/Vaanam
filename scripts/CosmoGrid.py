@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import sys, os, subprocess as sp
+import joblib
 
 sys.path.insert(0, '/home/dhayaa/Desktop/Quijote/')
 sys.path.insert(0, '/home/dhayaa/Desktop/Quijote/Sim2Stat/')
@@ -10,10 +11,13 @@ import healpy as hp
 from astropy.io import fits
 import yaml
 
+import healpy as hp
+hp.disable_warnings() #Remove annoying "warnings" :P
+
 import argparse
 
-from MapMaker.Kappa import Kappa, MakeMapFromCat
-from MapMaker.utils import rotate_like_des, kappa_to_shear
+from MapMaker.Kappa import Kappa
+from MapMaker.utils import rotate_like_des, kappa_to_shear, RotateMaps
 
 my_parser = argparse.ArgumentParser()
 
@@ -28,6 +32,8 @@ tar_filelist = glob.glob(args['RunDirectory'] + '/*tar.gz')
 for t in tar_filelist:
     sp.run('tar -xvzf %s -C %s' % (t, args['RunDirectory']), shell = True)
 
+print(tar_filelist)
+print(os.path.dirname(tar_filelist[0]))
 run_name = os.path.basename(os.path.dirname(tar_filelist[0])) #Get path name
 
 #Load shells + params
@@ -45,7 +51,7 @@ with open(args['RunDirectory'] + 'params.yml', 'r') as file:
     params = yaml.safe_load(file)
 
 #Make convergence shells from density shells
-X = Kappa.MakeKappaShells(params['Om'], params['H0']/100, params['w0'], z_bin_edges, njobs = 40)
+X = Kappa.MakeKappaShells(params['Om'], params['H0']/100, params['w0'], z_bin_edges, n_jobs = -1)
 k = X.process(d)
 
 del d #delete density shells for space.
@@ -65,7 +71,7 @@ X = Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges)
 k = X.process(k)
 
 Mask = hp.read_map('/project2/chihway/dhayaa/kNN/DES_Data/Mask_DESY3_N1024.fits', dtype = bool, field = None)
-Mask = hp.ud_grad(Mask, 2048) #Convert from 1024 -->  2048
+Mask = hp.ud_grade(Mask, 2048) #Convert from 1024 -->  2048
 
 #Load noise for DES 
 NoiseRunner = []
@@ -73,7 +79,7 @@ for bin_ind in range(4):
     
     cat = np.load('/project2/chihway/dhayaa/kNN/DES_Data/catalog_bin%d.npy' % bin_ind) #Load metacal catalog
     
-    tmp = MakeMapFromCat(cat['ra'], cat['dec'], cat['e1'], cat['e2'], cat['w'], NSIDE = 2048)
+    tmp = Kappa.MakeMapFromCat(cat['ra'], cat['dec'], cat['e1'], cat['e2'], cat['w'], NSIDE = 2048)
     NoiseRunner.append(tmp)
 
 del cat
@@ -81,25 +87,44 @@ del cat
 #Save the indices
 np.save(args['OutDirectory'] + '/Indices', np.where(Mask)[0])
 
-for i in range(args['Nrealizations']):
-
-    #You can rotate 4 times to get 4 DES footprints per map
-    for j in range(4):
-
-        k_tmp  = rotate_like_des(k, j)
-
-        Out = np.zeros([4, 2, np.sum(Mask)], dtype = np.float32)
-        for b in range(4):
-            e1_tmp, e2_tmp = kappa_to_shear(k_tmp[b], np.zeros_like(k_tmp[b]))
+def k2s(M):
+    
+    e1, e2 = np.zeros_like(M), np.zeros_like(M)
+    zero = np.zeros_like(M[0, 0])
+    for m in range(M.shape[0]):
+        for b in range(M.shape[1]):
             
-            N = NoiseRunner[bin].process(np.random.randint(0, 2**63), norand = False)
-            e1_tmp += N[0]
-            e2_tmp += N[1]
+            e1[m, b], e2[m, b] = kappa_to_shear(M[m, b], zero)
             
-            e1_tmp -= np.mean(e1_tmp[:, Mask])
-            e2_tmp -= np.mean(e2_tmp[:, Mask])
-            
-            Out[b, 0] = e1_tmp
-            Out[b, 1] = e2_tmp
+    return e1, e2
+    
+rotated_k = RotateMaps(rotate_like_des, 4, n_jobs = 4, max_nbytes = 1e9).process(k)
+rotated_e1, rotated_e2 = k2s(rotated_k)
 
-        np.save(args['OutDirectory'] + '/ShearMaps_DESY3_%s_ncut%d_nreal%s' % (run_name, j, i), k)
+def CutoutRunner(i, j):
+    
+    Out = np.zeros([4, 2, np.sum(Mask)], dtype = np.float32)
+    for b in range(4):
+        e1_tmp, e2_tmp =  rotated_e1[j, b].copy(), rotated_e2[j, b].copy()
+        N = NoiseRunner[b].process(np.random.randint(0, 2**63), norand = False)
+        e1_tmp += N[0]
+        e2_tmp += N[1]
+
+        e1_tmp -= np.mean(e1_tmp[Mask])
+        e2_tmp -= np.mean(e2_tmp[Mask])
+
+        Out[b, 0] = e1_tmp[Mask]
+        Out[b, 1] = e2_tmp[Mask]
+
+    np.save(args['OutDirectory'] + '/ShearMaps_DESY3_%s_ncut%d_nreal%s' % (run_name, j, i), Out)
+    
+with joblib.parallel_backend("loky"):
+    
+    i_real = np.tile(np.arange(args['Nrealizations']), 4)
+    j_cut  = np.repeat(np.arange(4),  args['Nrealizations'])
+    
+    print(i_real)
+    print(j_cut)
+    
+    jobs    = [joblib.delayed(CutoutRunner)(i, j) for i, j in zip(i_real, j_cut)]
+    joblib.Parallel(n_jobs = -1, verbose = 10)(jobs)

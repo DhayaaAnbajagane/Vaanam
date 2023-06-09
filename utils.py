@@ -35,7 +35,7 @@ def kappa_to_shear(kappaE, kappaB, lmax = None):
     Returns gamma1 and gamma2. Uses KS inversion
     """
 
-    NSIDE = hp.nside2npix(kappaE.size)
+    NSIDE = hp.npix2nside(kappaE.size)
     lmax  = 2*NSIDE if lmax is None else lmax
 
     ell, emm = hp.Alm.getlm(lmax=lmax)
@@ -64,7 +64,7 @@ def shear_to_kappa(gamma1, gamma2, lmax = None):
     g1 and g2 needs to be masked before passing in.
     '''
 
-    NSIDE = hp.nside2npix(gamma1.size)
+    NSIDE = hp.npix2nside(gamma1.size)
     lmax  = 2*NSIDE if lmax is None else lmax
 
     KQU_masked_maps = [gamma1, gamma1, gamma2] #First entry is a dummy. Need only 2nd and 3rd.
@@ -88,31 +88,31 @@ def shear_to_kappa(gamma1, gamma2, lmax = None):
 
 class BaseMemmapParallel(object):
 
-    def __init__(self, njobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         '''
         Base class for initializing parallel functions with memory mapping
         '''
 
-        self.njobs       = njobs if njobs > 0 else joblib.externals.loky.cpu_count()
+        self.n_jobs      = n_jobs if n_jobs > 0 else joblib.externals.loky.cpu_count()
         self.tmp_path    = os.environ['TMPDIR'] if tmp_path is None else tmp_path #Path to use for memmapping
         self.max_nbytes  = max_nbytes
         self.verbose     = verbose
 
-    def JoblibParallel(self, shells):
+    def JoblibParallel(self, jobs):
 
-       Runner = joblib.Parallel(n_jobs      = self.njobs, 
+       Runner = joblib.Parallel(n_jobs      = self.n_jobs, 
                                 verbose     = self.verbose, 
                                 max_nbytes  = self.max_nbytes, #Max size before we start using memory mapping
                                 temp_folder = self.tmp_path, #Temporary path used to store memmaped array
                                 mmap_mode   = 'r')  #explicitly ask for 'r' mode so passed array can never be written into in parallel
        
-       return Runner
+       return Runner(jobs)
     
 
 class MakeTomographicBins(BaseMemmapParallel):
 
-    def __init__(self, n_of_z, z_in_center, z_out_edges, njobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, n_of_z, z_in_center, z_out_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         '''
         n_of_z: n(z) distribution of the source galaxies
@@ -121,14 +121,14 @@ class MakeTomographicBins(BaseMemmapParallel):
                      so of the kappa shells
         '''
 
-        njobs = njobs if njobs > 0 else joblib.externals.loky.cpu_count()
+        n_jobs = n_jobs if n_jobs > 0 else joblib.externals.loky.cpu_count()
 
-        super().__init__(njobs, tmp_path, verbose)
+        super().__init__(n_jobs, tmp_path, max_nbytes,  verbose)
 
         self.n_of_z      = n_of_z
         self.z_in_center = z_in_center
         self.z_out_edges = z_out_edges
-        self.njobs       = len(n_of_z) if len(n_of_z) < njobs else njobs #Don't want to run more processes than tomo bins
+        self.n_jobs      = len(n_of_z) if len(n_of_z) < n_jobs else n_jobs #Don't want to run more processes than tomo bins
         self.n_of_z      = np.array([integrated_weights(self.n_of_z[i], z_in_center, z_out_edges) for i in range(len(self.n_of_z))]) #Integrated nz within our bin widths
 
 
@@ -151,6 +151,37 @@ class MakeTomographicBins(BaseMemmapParallel):
             for o in outputs: tomo_bins[o[0], :] = o[1]
 
         return tomo_bins
+    
+    
+class RotateMaps(BaseMemmapParallel):
+
+    def __init__(self, rotator, Nrots, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+
+        '''
+        rotator: function that takes maps and an index for rotation number
+        '''
+
+        n_jobs = n_jobs if n_jobs > 0 else joblib.externals.loky.cpu_count()
+
+        super().__init__(n_jobs, tmp_path, max_nbytes,  verbose)
+
+        self.rotator = rotator
+        self.Nrots   = Nrots
+
+
+    def process(self, shells):
+
+        def single_run(i):
+
+            return i, self.rotator(shells, i)
+
+        with joblib.parallel_backend("loky"):
+            jobs      = [joblib.delayed(single_run)(i) for i in range(self.Nrots)]
+            outputs   = self.JoblibParallel(jobs)
+            rot_maps  = np.zeros([self.Nrots, shells.shape[0], shells.shape[1]], dtype = np.float32)
+            for o in outputs: rot_maps[o[0], :] = o[1]
+
+        return rot_maps
     
 
 def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):

@@ -54,7 +54,7 @@ def raytrace_integration(kappa_prefactor, density_shells, a_centre, comoving_edg
 
 class MakeKappaShells(BaseMemmapParallel):
 
-    def __init__(self, OmegaM, h, w0, z_bin_edges, njobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, OmegaM, h, w0, z_bin_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
         self.z_bin_edges    = z_bin_edges
@@ -72,7 +72,7 @@ class MakeKappaShells(BaseMemmapParallel):
 
         self.kappa_pref_evaluated = kappa_prefactor(self.cosmo_fiducial.H0, self.cosmo_fiducial.Om0, length_unit = 'Mpc')
         
-        super().__init__(njobs, tmp_path, max_nbytes, verbose)
+        super().__init__(n_jobs, tmp_path, max_nbytes, verbose)
         
         
     def process(self, density_shells):
@@ -90,7 +90,7 @@ class MakeKappaShells(BaseMemmapParallel):
         with joblib.parallel_backend("loky"):
             jobs    = [joblib.delayed(single_run)(i) for i in np.arange(density_shells.shape[0])]
 
-            outputs = self.JoblibParallel(n_jobs = self.njobs, verbose=10)(jobs)    
+            outputs = self.JoblibParallel(jobs)
             shape   = density_shells.shape
             kappa   = np.zeros(shape, dtype = np.float32)    
             for o in outputs: kappa[o[0], :] = o[1]

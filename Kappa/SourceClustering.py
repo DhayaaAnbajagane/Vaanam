@@ -5,11 +5,11 @@ import joblib
 
 class MakeKappaBinsSC(MakeTomographicBins):
 
-    def __init__(self, n_of_z, z_in_centre, z_out_edges, source_galaxy_bias, njobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, n_of_z, z_in_centre, z_out_edges, source_galaxy_bias, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         self.bias = source_galaxy_bias #Either single number used for all shells, or a redshift-dependent number
         
-        super().__init__(n_of_z, z_in_centre, z_out_edges, njobs, tmp_path, max_nbytes, verbose)
+        super().__init__(n_of_z, z_in_centre, z_out_edges, n_jobs, tmp_path, max_nbytes, verbose)
     
 
     def process(self, kappa_shells, density_shells):
