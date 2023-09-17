@@ -112,19 +112,22 @@ class BaseMemmapParallel(object):
 
 class MakeTomographicBins(BaseMemmapParallel):
 
-    def __init__(self, n_of_z, z_in_center, z_out_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, n_of_z, z_in_center, z_out_edges, NSIDE = None, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         '''
         n_of_z: n(z) distribution of the source galaxies
         z_in_center: the redshift of each point in n(z)
         z_out_edges: the start/ed redshift of each shell in the output,
                      so of the kappa shells
+        NSIDE      : NSIDE of the output map. If None then just use the default
+                     If int then output map will be converted using hp.ud_grade()
         '''
 
         n_jobs = n_jobs if n_jobs > 0 else joblib.externals.loky.cpu_count()
 
         super().__init__(n_jobs, tmp_path, max_nbytes,  verbose)
 
+        self.NSIDE       = NSIDE
         self.n_of_z      = n_of_z
         self.z_in_center = z_in_center
         self.z_out_edges = z_out_edges
@@ -141,6 +144,11 @@ class MakeTomographicBins(BaseMemmapParallel):
 
             for k_i in range(shells.shape[0]):                
                 output += shells[k_i]*weights[k_i]
+
+
+            #if NSIDE provided then convert map
+            if isinstance(self.NSIDE, int):
+                output = hp.ud_grade(output, self.NSIDE)
 
             return i, output
 

@@ -24,6 +24,7 @@ my_parser = argparse.ArgumentParser()
 my_parser.add_argument('--RunDirectory',  action='store', type = str, required = True)
 my_parser.add_argument('--OutDirectory',  action='store', type = str, required = True)
 my_parser.add_argument('--Nrealizations', action='store', type = int, default  = 1) #Number of noise realizations per run
+my_parser.add_argument('--NSIDE',         action='store', type = int, default  = 2048) #Number of noise realizations per run
 
 args = vars(my_parser.parse_args())
 
@@ -67,11 +68,11 @@ for ix in range(4):
     n_of_z[ix]  = Nz[mask, 2]
     
 #Make convergence bins according to DES Y3
-X = Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges)
+X = Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges, NSIDE = args['NSIDE'])
 k = X.process(k)
 
 Mask = hp.read_map('/project2/chihway/dhayaa/kNN/DES_Data/Mask_DESY3_N1024.fits', dtype = bool, field = None)
-Mask = hp.ud_grade(Mask, 2048) #Convert from 1024 -->  2048
+Mask = hp.ud_grade(Mask, args['NSIDE']) #Convert to whatever NSIDE needed
 
 #Load noise for DES 
 NoiseRunner = []
@@ -79,7 +80,7 @@ for bin_ind in range(4):
     
     cat = np.load('/project2/chihway/dhayaa/kNN/DES_Data/catalog_bin%d.npy' % bin_ind) #Load metacal catalog
     
-    tmp = Kappa.MakeMapFromCat(cat['ra'], cat['dec'], cat['e1'], cat['e2'], cat['w'], NSIDE = 2048)
+    tmp = Kappa.MakeMapFromCat(cat['ra'], cat['dec'], cat['e1'], cat['e2'], cat['w'], NSIDE = args['NSIDE'])
     NoiseRunner.append(tmp)
 
 del cat
