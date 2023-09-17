@@ -13,8 +13,10 @@ cd /home/dhayaa/Desktop/Quijote/MapMaker/scripts
 
 for f in `ls /scratch/midway2/dhayaa/COSMOGRID/`
 do
-    python -u CosmoGrid.py --RunDirectory /scratch/midway2/dhayaa/COSMOGRID/${f}/ \
-                           --OutDirectory /scratch/midway2/dhayaa/COSMOGRID/Y3Maps/ \
-                           --Nrealizations 1
-
+    for N in 2048 1024 512 256
+    do
+        python -u CosmoGrid.py --RunDirectory /scratch/midway2/dhayaa/COSMOGRID/${f}/ \
+                               --OutDirectory /scratch/midway2/dhayaa/COSMOGRID/Y3Maps_NSIDE${N} \
+                               --Nrealizations 1 --NSIDE ${N}
+    done
 done
