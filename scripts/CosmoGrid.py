@@ -31,7 +31,7 @@ args = vars(my_parser.parse_args())
 #First unpack all tar files
 tar_filelist = glob.glob(args['RunDirectory'] + '/*tar.gz')
 for t in tar_filelist:
-    sp.run('tar -xvzf %s -C %s' % (t, args['RunDirectory']), shell = True)
+    sp.run('tar -xzf %s -C %s' % (t, args['RunDirectory']), shell = True)
 
 print(tar_filelist)
 print(os.path.dirname(tar_filelist[0]))

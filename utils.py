@@ -155,7 +155,8 @@ class MakeTomographicBins(BaseMemmapParallel):
         with joblib.parallel_backend("loky"):
             jobs      = [joblib.delayed(single_run)(i, shells) for i in np.arange(len(self.n_of_z))]
             outputs   = self.JoblibParallel(jobs)
-            tomo_bins = np.zeros([len(self.n_of_z), shells.shape[1]], dtype = np.float32)
+            Npix      = hp.nside2npix(self.NSIDE) if isinstance(self.NSIDE, int) else shells.shape[1]
+            tomo_bins = np.zeros([len(self.n_of_z), Npix], dtype = np.float32)
             for o in outputs: tomo_bins[o[0], :] = o[1]
 
         return tomo_bins
