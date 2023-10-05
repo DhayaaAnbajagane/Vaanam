@@ -31,7 +31,7 @@ args = vars(my_parser.parse_args())
 #First unpack all tar files
 tar_filelist = glob.glob(args['RunDirectory'] + '/*tar.gz')
 for t in tar_filelist:
-    sp.run('tar -xzf %s -C %s' % (t, args['RunDirectory']), shell = True)
+    sp.run('tar -xvzf %s -C %s' % (t, args['RunDirectory']), shell = True)
 
 print(tar_filelist)
 print(os.path.dirname(tar_filelist[0]))
@@ -71,14 +71,14 @@ for ix in range(4):
 X = Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges, NSIDE = args['NSIDE'])
 k = X.process(k)
 
-Mask = hp.read_map('/project2/chihway/dhayaa/kNN/DES_Data/Mask_DESY3_N1024.fits', dtype = bool, field = None)
+Mask = hp.read_map('/project/chihway/dhayaa/kNN/DES_Data/Mask_DESY3_N1024.fits', dtype = bool, field = None)
 Mask = hp.ud_grade(Mask, args['NSIDE']) #Convert to whatever NSIDE needed
 
 #Load noise for DES 
 NoiseRunner = []
 for bin_ind in range(4):
     
-    cat = np.load('/project2/chihway/dhayaa/kNN/DES_Data/catalog_bin%d.npy' % bin_ind) #Load metacal catalog
+    cat = np.load('/project/chihway/dhayaa/kNN/DES_Data/catalog_bin%d.npy' % bin_ind) #Load metacal catalog
     
     tmp = Kappa.MakeMapFromCat(cat['ra'], cat['dec'], cat['e1'], cat['e2'], cat['w'], NSIDE = args['NSIDE'])
     NoiseRunner.append(tmp)
