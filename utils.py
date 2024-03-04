@@ -95,7 +95,7 @@ class BaseMemmapParallel(object):
         '''
 
         self.n_jobs      = n_jobs if n_jobs > 0 else joblib.externals.loky.cpu_count()
-        self.tmp_path    = os.environ['TMPDIR'] if tmp_path is None else tmp_path #Path to use for memmapping
+        self.tmp_path    = os.environ['TMPDIR'] if tmp_path is None else tmp_path; print("TMP_PATH IS NOW", self.tmp_path) #Path to use for memmapping
         self.max_nbytes  = max_nbytes
         self.verbose     = verbose
 

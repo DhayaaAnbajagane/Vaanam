@@ -78,7 +78,7 @@ class MakeKappaShells(BaseMemmapParallel):
     def process(self, density_shells):
     
         def single_run(i):
-
+            
             m = raytrace_integration(kappa_prefactor = self.kappa_pref_evaluated, 
                                      density_shells = density_shells[:i + 1],
                                      a_centre = 1/(1 + self.z_center[:i+1]),
