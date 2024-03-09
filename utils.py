@@ -17,14 +17,8 @@ def integrated_weights(nz_input, z_in_center, z_out_edges):
     """
 
     nz_input  = interpolate.interp1d(z_in_center, nz_input, kind = 'cubic', bounds_error = False, fill_value = 0.)
-    z_norm    = np.linspace(z_in_center[0], z_in_center[-1], 1_000)
-    norm      = np.trapz(nz_input(z_norm), z_norm, axis = -1)
-    nz_output = np.empty(z_out_edges.size - 1)
-
-    for i in range(nz_output.size):
-        
-        z_bin = np.linspace(z_out_edges[i], z_out_edges[i + 1], 1_000)
-        nz_output[i] = np.trapz(nz_input(z_bin), z_bin, axis = -1)/norm
+    nz_output = nz_input(z_out_edges[1:]) * np.diff(z_out_edges)
+    nz_output /= np.sum(nz_output)
 
     return nz_output
 

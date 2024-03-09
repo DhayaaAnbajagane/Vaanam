@@ -81,13 +81,13 @@ class MakeKappaShells(BaseMemmapParallel):
             
             m = raytrace_integration(kappa_prefactor = self.kappa_pref_evaluated, 
                                      density_shells = density_shells[:i + 1],
-                                     a_centre = 1/(1 + self.z_center[:i+1]),
+                                     a_centre = 1/(1 + self.z_center[:i + 1]),
                                      comoving_edges = self.comoving_edges[:i + 2])
 
             return i, m
 
         
-        with joblib.parallel_backend("loky"):
+        with joblib.parallel_backend("loky"):            
             jobs    = [joblib.delayed(single_run)(i) for i in np.arange(density_shells.shape[0])]
 
             outputs = self.JoblibParallel(jobs)
