@@ -7,6 +7,7 @@ sys.path.insert(0, '/home/dhayaa/Desktop/Quijote/')
 sys.path.insert(0, '/home/dhayaa/Desktop/Quijote/Sim2Stat/')
 
 import glob
+import gc
 import healpy as hp
 from astropy.io import fits
 import yaml
@@ -16,7 +17,7 @@ hp.disable_warnings() #Remove annoying "warnings" :P
 
 import argparse
 
-from MapMaker.Kappa import Kappa
+from MapMaker.Kappa import Kappa, SourceClustering as SC
 from MapMaker.utils import rotate_like_des, kappa_to_shear, RotateMaps
 
 my_parser = argparse.ArgumentParser()
@@ -25,21 +26,33 @@ my_parser.add_argument('--RunDirectory',  action='store', type = str, required =
 my_parser.add_argument('--OutDirectory',  action='store', type = str, required = True)
 my_parser.add_argument('--Nrealizations', action='store', type = int, default  = 1) #Number of noise realizations per run
 my_parser.add_argument('--NSIDE',         action='store', type = int, default  = 2048) #Number of noise realizations per run
+my_parser.add_argument('--Noiseless',     action='store_true', default = False) #Add noise or no?
+my_parser.add_argument('--SC',            action='store_true', default = False) #Add SourceClustering or no?
+my_parser.add_argument('--RS',            action='store_true', default = False) #Add ReducedShear or no?
 
 args = vars(my_parser.parse_args())
+
+#Make sure the output directory exists
+os.makedirs(args['OutDirectory'], exist_ok = True)
+
+#Print args for debugging state
+print('-------INPUT PARAMS----------')
+for p in args.keys():
+    print('%s : %s'%(p.upper(), args[p]))
+print('-----------------------------')
+print('-----------------------------')
 
 #First unpack all tar files
 tar_filelist = glob.glob(args['RunDirectory'] + '/*tar.gz')
 for t in tar_filelist:
-    sp.run('tar -xvzf %s -C %s' % (t, args['RunDirectory']), shell = True)
+    sp.run('tar -xzf %s -C %s' % (t, args['RunDirectory']), shell = True)
 
-print(tar_filelist)
-print(os.path.dirname(tar_filelist[0]))
 run_name = os.path.basename(os.path.dirname(tar_filelist[0])) #Get path name
 
 #Load shells + params
 f = np.load(args['RunDirectory'] + '/compressed_shells.npz')
 d = np.array(f['shells'], dtype = np.float32)
+d = np.array([hp.ud_grade(dd, args['NSIDE']) for dd in d])
 
 #Convert from particle counts to overdensity
 for i in range(d.shape[0]):
@@ -47,19 +60,26 @@ for i in range(d.shape[0]):
 
 z_bin_edges = np.concatenate([f['shell_info']['lower_z'], [f['shell_info']['upper_z'][-1]]])
 
+del f
+
 #Load astro params
 with open(args['RunDirectory'] + 'params.yml', 'r') as file:
     params = yaml.safe_load(file)
 
 #Make convergence shells from density shells
-X = Kappa.MakeKappaShells(params['Om'], params['H0']/100, params['w0'], z_bin_edges, n_jobs = -1)
+X = Kappa.MakeKappaShells(params['Om'], params['H0']/100, params['w0'], z_bin_edges, n_jobs = -1, max_nbytes = 10)
 k = X.process(d)
 
-del d #delete density shells for space.
+
+#delete density shells for space. 
+#Keep them if you need to do sourceclustering or reducedshear
+if not (args['SC'] or args['RS']): 
+    del d
 
 
 #Load redshift distributions
 Nz = np.loadtxt('/home/dhayaa/Desktop/Quijote/SimMaker/Survey_configs/DES_Y3.txt')
+
 
 n_of_z = np.zeros(len(Nz)).reshape(4, -1)
 for ix in range(4):
@@ -67,9 +87,19 @@ for ix in range(4):
     z_in_center = Nz[mask, 1]
     n_of_z[ix]  = Nz[mask, 2]
     
-#Make convergence bins according to DES Y3
-X = Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges, NSIDE = args['NSIDE'])
-k = X.process(k)
+
+    
+if args['SC']:
+    print("DOING SC")
+    X = SC.MakeKappaBinsSC(n_of_z, z_in_center, z_bin_edges, source_galaxy_bias = 1, NSIDE = args['NSIDE'], n_jobs = -1, max_nbytes = 10)
+    k, d = X.process(k, d)
+        
+else:
+    #Make convergence bins according to DES Y3
+    X = Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges, NSIDE = args['NSIDE'])
+    k = X.process(k)
+
+
 
 Mask = hp.read_map('/project/chihway/dhayaa/kNN/DES_Data/Mask_DESY3_N1024.fits', dtype = bool, field = None)
 Mask = hp.ud_grade(Mask, args['NSIDE']) #Convert to whatever NSIDE needed
@@ -102,14 +132,27 @@ def k2s(M):
 rotated_k = RotateMaps(rotate_like_des, 4, n_jobs = 4, max_nbytes = 1e9).process(k)
 rotated_e1, rotated_e2 = k2s(rotated_k)
 
+if args['SC']: 
+    rotated_d = RotateMaps(rotate_like_des, 4, n_jobs = 4, max_nbytes = 1e9).process(d)
+    
+
+if args['RunDirectory'][-1] == '/':
+    seed = args['RunDirectory'][-5:-1]
+else:
+    seed = args['RunDirectory'][-4:]
+rng = np.random.default_rng(seed = int(seed))
+
 def CutoutRunner(i, j):
     
     Out = np.zeros([4, 2, np.sum(Mask)], dtype = np.float32)
     for b in range(4):
         e1_tmp, e2_tmp =  rotated_e1[j, b].copy(), rotated_e2[j, b].copy()
-        N = NoiseRunner[b].process(np.random.randint(0, 2**63), norand = False)
-        e1_tmp += N[0]
-        e2_tmp += N[1]
+        
+        if args['Noiseless'] == False:
+            N = NoiseRunner[b].process(rng.integers(2**60), norand = False)
+            if args['SC']: N = SC.MakeSCNoise().process(N[0], N[1], rotated_d[j, b])
+            e1_tmp += N[0]
+            e2_tmp += N[1]
 
         e1_tmp -= np.mean(e1_tmp[Mask])
         e2_tmp -= np.mean(e2_tmp[Mask])

@@ -6,6 +6,7 @@ from astropy import constants as const
 from astropy import units as u
 import joblib
 from tqdm import tqdm
+import gc
 
 from ..utils import MakeTomographicBins, BaseMemmapParallel
 
@@ -94,6 +95,8 @@ class MakeKappaShells(BaseMemmapParallel):
             shape   = density_shells.shape
             kappa   = np.zeros(shape, dtype = np.float32)    
             for o in outputs: kappa[o[0], :] = o[1]
+
+            del outputs; gc.collect()
 
         return kappa
     

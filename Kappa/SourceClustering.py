@@ -1,39 +1,41 @@
 from ..utils import MakeTomographicBins, kappa_to_shear, shear_to_kappa
 import numpy as np
 import joblib
+import gc
 
 
 class MakeKappaBinsSC(MakeTomographicBins):
 
-    def __init__(self, n_of_z, z_in_centre, z_out_edges, source_galaxy_bias, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, n_of_z, z_in_center, z_out_edges, source_galaxy_bias, 
+                 NSIDE = None, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         self.bias = source_galaxy_bias #Either single number used for all shells, or a redshift-dependent number
         
-        super().__init__(n_of_z, z_in_centre, z_out_edges, n_jobs, tmp_path, max_nbytes, verbose)
+        super().__init__(n_of_z, z_in_center, z_out_edges, NSIDE, n_jobs, tmp_path, max_nbytes, verbose)
     
 
     def process(self, kappa_shells, density_shells):
 
         #Check if input bias is consistent with shells
-        if isinstance(self.bias, [float, int]):
+        if isinstance(self.bias, (float, int),):
             self.bias = np.ones(kappa_shells.shape[0]) * self.bias
 
-        elif isinstance(self.bias, [list, np.ndarray]):
+        elif isinstance(self.bias, (list, np.ndarray),):
             assert kappa_shells.shape[0] == len(self.bias), "The number of bins for n(z) is different from number of bias values"
 
 
         #First convert kappa to gamma
         #Source clustering needs to be applied to the shear field,
         #not the convergence field.
-        gamma1 = np.zeros_like(kappa_shells)
-        gamma2 = np.zeros_like(kappa_shells)
+        gamma1 = np.zeros_like(kappa_shells, dtype = np.float64)
+        gamma2 = np.zeros_like(kappa_shells, dtype = np.float64)
 
-        zero_Bmodes = np.zeros_like(kappa_shells[0]) #To use for kappa_Bmodes, which are always zero for noiseless array
-        
+        zero_Bmodes = np.zeros_like(kappa_shells[0], dtype = np.float64) #To use for kappa_Bmodes, which are always zero for noiseless array
+
+
         def convert_kappa(i, k):
-
-            for k_i in range(k.size):               
-                g1, g2 = kappa_to_shear(k, zero_Bmodes)
+            
+            g1, g2 = kappa_to_shear(k, zero_Bmodes)
 
             return i, g1, g2
 
@@ -41,24 +43,28 @@ class MakeKappaBinsSC(MakeTomographicBins):
         #Run in parallel
         with joblib.parallel_backend("loky"):
 
-            jobs    = [joblib.delayed(convert_kappa)(i, kappa_shells[i]) for i in np.arange(kappa_shells.shape[0])]        
+            jobs    = [joblib.delayed(convert_kappa)(i, kappa_shells[i]) for i in np.arange(kappa_shells.shape[0])]  
             outputs = self.JoblibParallel(jobs)
             
-            del kappa_shells
+            #from tqdm import tqdm
+            #outputs = [convert_kappa(i, kappa_shells[i]) for i in tqdm(np.arange(kappa_shells.shape[0]))]
+            del kappa_shells; gc.collect()
 
             for o in outputs:
                 gamma1[o[0], :] = o[1]
                 gamma2[o[0], :] = o[2]
         
 
+            del outputs; gc.collect()
+
         #Now assemble the shear fields into tomographic bins
         def single_run(i):
 
-            g1, g2, d = 0, 0, 0
+            g1, g2, d = 0., 0., 0.
             weights = self.n_of_z[i]
 
             for k_i in range(gamma1.shape[0]):           
-                w_i = weights[k_i] * (1 + self.b[i] * density_shells[k_i])    
+                w_i = weights[k_i] * (1 + self.bias[i] * density_shells[k_i])    
                 g1 += gamma1[k_i]  * w_i
                 g2 += gamma2[k_i]  * w_i
                 d  += w_i
@@ -66,7 +72,7 @@ class MakeKappaBinsSC(MakeTomographicBins):
             g1 /= d
             g2 /= d
 
-            k = shear_to_kappa(g1, g2)
+            k = shear_to_kappa(g1, g2)[0] #Only keep Emode.
 
             return i, k, d
 
@@ -77,8 +83,8 @@ class MakeKappaBinsSC(MakeTomographicBins):
         
             shape   = gamma1.shape; del gamma1, gamma2, density_shells
 
-            k = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
-            d = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float32)
+            k = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float64)
+            d = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float64)
             
             for o in outputs:
                 k[o[0], :] = o[1]

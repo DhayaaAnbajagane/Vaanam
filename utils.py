@@ -71,12 +71,12 @@ def shear_to_kappa(gamma1, gamma2, lmax = None):
         almsB = alms[2] * (ell * (ell + 1.) / (ell + 2.) / (ell - 1)) ** 0.5
 
     #set monopole and dipole to 0
-    almsE[:2] = 0.0
-    almsB[:2] = 0.0
+    almsE[ell < 2] = 0.0
+    almsB[ell < 2] = 0.0
 
     E_map = hp.alm2map(almsE, nside = NSIDE, lmax = lmax, pol=False)
     B_map = hp.alm2map(almsB, nside = NSIDE, lmax = lmax, pol=False)
-
+    
     return E_map, B_map
 
 
