@@ -17,8 +17,8 @@ hp.disable_warnings() #Remove annoying "warnings" :P
 
 import argparse
 
-from MapMaker.Kappa import Kappa, SourceClustering as SC
-from MapMaker.utils import rotate_like_des, kappa_to_shear, RotateMaps
+from MapMaker.Kappa import Kappa, SourceClustering as SC, ReducedShear as RS
+from MapMaker.utils import rotate_map, rotate_like_des, kappa_to_shear, RotateMaps
 
 my_parser = argparse.ArgumentParser()
 
@@ -29,6 +29,8 @@ my_parser.add_argument('--NSIDE',         action='store', type = int, default  =
 my_parser.add_argument('--Noiseless',     action='store_true', default = False) #Add noise or no?
 my_parser.add_argument('--SC',            action='store_true', default = False) #Add SourceClustering or no?
 my_parser.add_argument('--RS',            action='store_true', default = False) #Add ReducedShear or no?
+my_parser.add_argument('--BandLimit',     action='store_true', default = False) #Make maps with some fixed l_max?
+my_parser.add_argument('--b_SC',          action='store', type = float, default = 1) #Source galaxy bias
 
 args = vars(my_parser.parse_args())
 
@@ -73,8 +75,7 @@ k = X.process(d)
 
 #delete density shells for space. 
 #Keep them if you need to do sourceclustering or reducedshear
-if not (args['SC'] or args['RS']): 
-    del d
+if not args['SC']: del d
 
 
 #Load redshift distributions
@@ -88,10 +89,18 @@ for ix in range(4):
     n_of_z[ix]  = Nz[mask, 2]
     
 
+if args['BandLimit']:
+    print("DOING BandLimit")
+    k = RS.MakeReducedShearShells(q = 0, n_jobs = 20).process(k)
     
+elif args['RS']:
+    print("DOING RS")
+    k = RS.MakeReducedShearShells(q = 1, n_jobs = 20).process(k)
+    
+
 if args['SC']:
     print("DOING SC")
-    X = SC.MakeKappaBinsSC(n_of_z, z_in_center, z_bin_edges, source_galaxy_bias = 1, NSIDE = args['NSIDE'], n_jobs = -1, max_nbytes = 10)
+    X = SC.MakeKappaBinsSC(n_of_z, z_in_center, z_bin_edges, source_galaxy_bias = args['b_SC'], NSIDE = args['NSIDE'], n_jobs = -1, max_nbytes = 10)
     k, d = X.process(k, d)
         
 else:
@@ -128,29 +137,59 @@ def k2s(M):
             e1[m, b], e2[m, b] = kappa_to_shear(M[m, b], zero)
             
     return e1, e2
-    
-rotated_k = RotateMaps(rotate_like_des, 4, n_jobs = 4, max_nbytes = 1e9).process(k)
-rotated_e1, rotated_e2 = k2s(rotated_k)
 
-if args['SC']: 
-    rotated_d = RotateMaps(rotate_like_des, 4, n_jobs = 4, max_nbytes = 1e9).process(d)
-    
 
 if args['RunDirectory'][-1] == '/':
     seed = args['RunDirectory'][-5:-1]
 else:
     seed = args['RunDirectory'][-4:]
+    
 rng = np.random.default_rng(seed = int(seed))
 
+
+rotated_e1 = []
+rotated_e2 = []
+rotated_d  = []
+for i in range(args['Nrealizations']):
+    
+    if i > 0:
+        rot_angles = rng.random(3)*180
+        k_tmp = rotate_map(k, rot_angles, args['NSIDE'], flip=False)
+    else:
+        k_tmp = k * 1
+        
+    rotated_k = RotateMaps(rotate_like_des, 4, n_jobs = 4, max_nbytes = 1e9).process(k_tmp)
+    res = k2s(rotated_k)
+    rotated_e1.append(res[0])
+    rotated_e2.append(res[1])
+    
+    if args['SC']: 
+        
+        if i > 0:
+            d_tmp = rotate_map(d, rot_angles, args['NSIDE'], flip=False)
+        else:
+            d_tmp = d * 1
+
+        res = RotateMaps(rotate_like_des, 4, n_jobs = 4, max_nbytes = 1e9).process(d)
+        rotated_d.append(res)
+
+
+rotated_e1 = np.array(rotated_e1)
+rotated_e2 = np.array(rotated_e2)
+rotated_d  = np.array(rotated_d)
+
+
+noise_seeds = rng.integers(0, 2**60, args['Nrealizations'] * 4).reshape(args['Nrealizations'], 4)
 def CutoutRunner(i, j):
     
-    Out = np.zeros([4, 2, np.sum(Mask)], dtype = np.float32)
+    Out  = np.zeros([4, 2, np.sum(Mask)], dtype = np.float32)
+    nrng = np.random.default_rng(noise_seeds[i, j])
     for b in range(4):
-        e1_tmp, e2_tmp =  rotated_e1[j, b].copy(), rotated_e2[j, b].copy()
+        e1_tmp, e2_tmp =  rotated_e1[i, j, b].copy(), rotated_e2[i, j, b].copy()
         
         if args['Noiseless'] == False:
-            N = NoiseRunner[b].process(rng.integers(2**60), norand = False)
-            if args['SC']: N = SC.MakeSCNoise().process(N[0], N[1], rotated_d[j, b])
+            N = NoiseRunner[b].process(nrng.integers(2**60), norand = False)
+            if args['SC']: N = SC.MakeSCNoise().process(N[0], N[1], rotated_d[i, j, b])
             e1_tmp += N[0]
             e2_tmp += N[1]
 
