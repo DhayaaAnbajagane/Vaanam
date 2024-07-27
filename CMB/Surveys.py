@@ -1,0 +1,39 @@
+import numpy as np
+import healpy as hp
+from scipy import linalg
+
+from .Noise import NoisePlanck, NoiseSPT3G, NoiseSO, NoiseS4Wide
+from .Foregrounds import (CMBLensedTemperatureP18, kSZG15, RadioG15, 
+                          InfraredClusteredG15, InfraredPoissonG15)
+from .Beam import BeamSPT, BeamSO, BeamPlanck, BeamS4Wide
+from .ILC import MVtSZMaker
+
+
+class SPT3GtSZMaker(MVtSZMaker):
+
+    Beam       = BeamSPT()
+    Components = [CMBLensedTemperatureP18(), InfraredClusteredG15(), InfraredPoissonG15(), RadioG15(), NoiseSPT3G()]
+
+
+class SOtSZMaker(MVtSZMaker):
+
+    Beam       = BeamSO()
+    Components = [CMBLensedTemperatureP18(), InfraredClusteredG15(), InfraredPoissonG15(), RadioG15(), NoiseSO()]
+
+
+class S4WidetSZMaker(MVtSZMaker):
+
+    Beam       = BeamS4Wide()
+    Components = [CMBLensedTemperatureP18(), InfraredClusteredG15(), InfraredPoissonG15(), RadioG15(), NoiseS4Wide()]
+
+
+class SPT3GPlancktSZMaker(MVtSZMaker):
+
+    Beam       = BeamSPT() + BeamPlanck()
+    Components = [CMBLensedTemperatureP18(), InfraredClusteredG15(), InfraredPoissonG15(), RadioG15(), NoiseSPT3G() + NoisePlanck()]
+
+
+class SOPlancktSZMaker(MVtSZMaker):
+
+    Beam       = BeamSO() + BeamPlanck()
+    Components = [CMBLensedTemperatureP18(), InfraredClusteredG15(), InfraredPoissonG15(), RadioG15(), NoiseSO() + NoisePlanck()]

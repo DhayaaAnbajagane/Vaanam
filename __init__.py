@@ -1,1 +1,1 @@
-from . import Kappa, Halo
+from . import Kappa, Halo, CMB

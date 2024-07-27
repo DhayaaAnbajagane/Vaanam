@@ -242,3 +242,78 @@ def rotate_like_des(maps, rot_number):
         maps = rotate_map(maps, [270, 0, 0], NSIDE, flip=True)
 
     return maps
+
+
+class MakeGaussMaps:
+
+    def __init__(self, Cls, NSIDE, seed, correlated = False, lmax = None):
+
+        if correlated == True:
+            assert len(Cls.shape) == 3, "Need to provide matrix of Cls if you want correlations"
+        else:
+            if len(Cls.shape) == 2: 
+                N   = len(Cls)
+                Cls = np.einsum('ij,jl,jk -> ikl', np.eye(N), Cls, np.eye(N))
+            else:
+                assert len(Cls.shape) == 2, "Provide 2D array of Cls (not Matrix) if you don't want correlated Gauss maps"
+
+        self.Cls        = np.array(Cls)
+        self.Nmaps      = len(self.Cls)
+        self.NSIDE      = NSIDE
+        self.lmax       = lmax if lmax is not None else 2*NSIDE
+        self.seed       = seed
+
+        if lmax is None: print(f"lmax not provided, defaulting to 2NSIDE = {2*NSIDE}")
+
+    def go(self):
+
+        alms_size = hp.sphtfunc.Alm.getsize(lmax = self.NSIDE)
+
+        T   = np.zeros([self.Nmaps, self.Nmaps, self.lmax + 1])
+
+        #Need to specify the first amplitude before we start
+        T[0, 0] = np.sqrt(self.Cls[0, 0])
+
+        #Get alm amplitudes
+        for i in range(1, self.Nmaps):
+            for j in range(i + 1):
+
+                T[i, j] = self.Cls[i, j] * 1
+
+                for k in range(j): T[i, j] -= T[i, k]*T[j, k]
+
+                T[j, i] = T[i, j] * 1
+
+                with np.errstate(invalid = 'ignore', divide = 'ignore'):
+                    if i > j:
+                        T[i, j] /= T[j, j]
+                    elif i == j:
+                        T[i, j] = np.sqrt(T[i, j])
+                    else:
+                        raise ValueError("Somehow i > j (%d > %d). Should not happen"%(i, j))
+
+        seeds = np.random.default_rng(seed = self.seed).integers(0, 2**63, size = 2)
+        real  = np.random.default_rng(seed = seeds[0]).normal(size = alms_size * self.Nmaps)
+        imag  = np.random.default_rng(seed = seeds[1]).normal(size = alms_size * self.Nmaps)
+
+        z  = real + 1j*imag
+        z  = z.reshape(self.Nmaps, alms_size)
+        z -= np.average(z, axis = 1)[:, None] #Force <z> = 0
+        z /= np.sqrt(np.average(z * np.conjugate(z), axis = 1))[:, None] #Force <z^2> = 1. This makes real and imag parts have var = 0.5
+
+        alms = np.zeros([self.Nmaps, alms_size], dtype = np.complex128)
+
+        l, m = hp.sphtfunc.Alm.getlm(self.lmax)
+        
+        for i in range(self.Nmaps):
+            for j in range(i + 1):
+                alms[i] += hp.sphtfunc.almxfl(z[j], T[i][j])
+
+        alms = np.where(np.isfinite(alms), alms, 0) #Do some cleanup in case some entries were weird
+        alms = np.where(m == 0, np.sqrt(2)*alms.real + 0*1j, alms) #zero out the imag part of m = 0 mode. Rescale real part so it compensates for missing imaginary mode.
+        maps = np.zeros([self.Nmaps, hp.nside2npix(self.NSIDE)], dtype = np.float64)
+
+        for i in range(self.Nmaps):
+            maps[i] = hp.alm2map(alms[i], nside=self.NSIDE, lmax = self.lmax)
+
+        return maps
