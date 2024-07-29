@@ -21,12 +21,6 @@ class MakeLightcone(object):
 
         self.njobs = njobs
 
-        #Set up interpolator to quick-convert distance to redshift
-        #Purposefully written to be unrealistically broad in redshift
-        z_hr = np.linspace(0, 200, 100_000)
-        d_hr = self.cosmo_fiducial.comoving_distance(z_hr) #in Mpc
-        self.my_z_at_value = interpolate.CubicSpline(d_hr,z_hr)
-        del z_hr, d_hr
 
     def process(self, halo_catalogs):
         
@@ -47,6 +41,14 @@ class MakeLightcone(object):
         #Get minimum and maximum point of shell
         d_min = self.comoving_edges[i]
         d_max = self.comoving_edges[i + 1]
+
+        #Set up interpolator to quick-convert distance to redshift
+        #Purposefully written to be unrealistically broad in redshift
+        #Need to do this within each process, for some reason
+        z_hr = np.linspace(0, 200, 100_000)
+        d_hr = self.cosmo_fiducial.comoving_distance(z_hr) #in Mpc
+        my_z_at_value = interpolate.CubicSpline(d_hr,z_hr)
+        del z_hr, d_hr
 
         replicas_max = np.ceil(d_max/self.Boxsize).astype(int) #Number of replicas needed
 
@@ -73,26 +75,35 @@ class MakeLightcone(object):
                     new_y = new_y[mask]
                     new_z = new_z[mask]
 
-                    ra, dec = hp.pixelfunc.vec2ang([new_x, new_y, new_z], lonlat = True)
+                    # print(my_z_at_value(40))
+
+                    ra, dec = hp.pixelfunc.vec2ang(np.array([new_x, new_y, new_z]), lonlat = True)
 
                     final_cat_RA.append(ra)
                     final_cat_DEC.append(dec)
-                    final_cat_redshift.append(self.my_z_at_value(r[mask]))
+                    final_cat_redshift.append(my_z_at_value(r[mask]))
 
                     final_cat_properties.append(h[mask])
 
                     Total_size += mask.sum()
 
+        
+        dtype   = [f for f in h.dtype.descr if f[0] not in ['x', 'y', 'z']] + [('z','>f'), ('ra','>f'), ('dec','>f')]
+        Catalog = np.zeros(Total_size, dtype = dtype)
 
-        Catalog = np.zeros(Total_size, dtype = h.dtype + [('z','>f'), ('ra','>f'), ('dec','>f')])
+        if Total_size > 0:
+            Catalog['z']   = np.concatenate(final_cat_redshift)
+            Catalog['ra']  = np.concatenate(final_cat_RA) #in degrees
+            Catalog['dec'] = np.concatenate(final_cat_DEC) #in degrees
 
-        Catalog['z']   = np.concatenate(final_cat_redshift)
-        Catalog['ra']  = np.concatenate(final_cat_RA) #in degrees
-        Catalog['dec'] = np.concatenate(final_cat_DEC) #in degrees
-
-        final_cat_properties = np.concatenate(final_cat_properties)
-        for n in h.dtype.names:
-            Catalog[n] = np.concatenate(final_cat_properties)[n]
+            final_cat_properties = np.concatenate(final_cat_properties)
+            for n in h.dtype.names:
+                if n in ['x', 'y', 'z']: continue #We no longer keep x, y, z
+                Catalog[n] = final_cat_properties[n]
+        else:
+            #Sometimes we can get no halos in lightcone (at high redshift
+            #for example). This just checks and handles the edge case
+            pass
 
         return Catalog
     
