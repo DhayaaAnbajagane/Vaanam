@@ -64,7 +64,22 @@ class MinVarILC(BaseILC):
 
         wgts  = num/np.where(denom != 0, denom, np.inf)[None, :]
 
-        return wgts, num, denom, C_inv
+        return wgts
+    
+    def gen_Nell(self, target_SED):
+
+        C = self.gen_covariance()
+        a = target_SED.eval(self.freq)
+
+        #Transpose just to do inv on all lmax arrays at once
+        C_inv = np.array([linalg.pinv(c) for c in C.T]).T
+
+        denom = np.einsum("i, ijl, j -> l", a, C_inv, a)
+
+        Nell  = 1/np.where(denom != 0, denom, np.inf)[None, :]
+        Nell *= np.power(1e-6, 2) #Convert muK to y units. Square due to Cls
+
+        return Nell 
     
 
 class MVtSZMaker(MinVarILC):
