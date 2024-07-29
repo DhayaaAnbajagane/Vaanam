@@ -29,21 +29,27 @@ class NoiseComponent:
         self.aknee = {k:v for k, v in zip(self.bands, self.aknee)}
         self.lknee = {k:v for k, v in zip(self.bands, self.lknee)}
 
-    def power(self, ell, nu):
+    def power(self, ell, nu, nu2 = None):
+
+        if nu2 != nu:
+            return np.zerps(ell) #Noise uncorrelated between bands
+        else:
+            nu_label = self.bands[np.argmin(np.abs(nu - self.bands))]
+
+            N_ell  = self.Ninst[nu_label]**2 + self.Natm[nu_label]**2 * np.power(ell/self.lknee[nu_label], -self.aknee[nu_label])
+            N_ell *= np.radians(1/60)**2
+
+        return N_ell
+    
+
+    def powermatrix(self, ell, nu):
 
         nu  = np.atleast_1d(nu)
         ell = np.atleast_1d(ell)
 
-        N_ell = np.zeros([nu.size, ell.size])
+        N_ell = np.zeros([nu.size, nu.size, ell.size])
         for n_i in range(nu.size):
-            
-            nu_i = nu[n_i]
-            # assert nu_i in self.bands, f"{self.__class__.__name__} can only be run with nu \in {self.bands}. You passed nu = {nu_i}]"
-            nu_label = self.bands[np.argmin(np.abs(nu_i - self.bands))]
-
-            N_ell[n_i]  = self.Ninst[nu_label]**2 + self.Natm[nu_label]**2 * np.power(ell/self.lknee[nu_label], -self.aknee[nu_label])
-            N_ell[n_i] *= np.radians(1/60)**2
-        
+            N_ell[n_i, n_i] = self.power(ell, nu[n_i], nu[n_i])        
 
         return N_ell
     

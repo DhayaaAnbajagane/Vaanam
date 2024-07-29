@@ -111,7 +111,7 @@ class MakeTomographicBins(BaseMemmapParallel):
         '''
         n_of_z: n(z) distribution of the source galaxies
         z_in_center: the redshift of each point in n(z)
-        z_out_edges: the start/ed redshift of each shell in the output,
+        z_out_edges: the start/end redshift of each shell in the output,
                      so of the kappa shells
         NSIDE      : NSIDE of the output map. If None then just use the default
                      If int then output map will be converted using hp.ud_grade()

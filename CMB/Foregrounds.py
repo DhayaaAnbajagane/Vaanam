@@ -3,7 +3,7 @@ from scipy import interpolate
 import os
 
 from .SED import ModifiedBlackBody, PowerLaw, Uniform
-
+from .constants import Tcmb
 
 class Cls:
     """
@@ -30,15 +30,20 @@ class Component:
 
     Cls, SED = None, None
 
-    def power(self, ell, nu):
+    def power(self, ell, nu, nu2 = None):
+
+        nu2 = nu2 if nu2 is not None else nu
+        return self.Cls.eval(ell) * self.SED.eval(nu) * self.SED.eval(nu2)
+    
+    def powermatrix(self, ell, nu):
 
         nu  = np.atleast_1d(nu)
-        ell = np.atleast_1d(ell)
-
-        if len(nu.shape)  == 1: nu  = nu[:, None]
-        if len(ell.shape) == 1: ell = ell[None, :]
+        Cls = np.zeros([nu.size, nu.size, ell.size])
+        for i in range(nu.size):
+            for j in range(nu.size):
+                Cls[i, j] = self.power(ell, nu[i], nu[j])
         
-        return self.Cls.eval(ell) * self.SED.eval(nu)**2 #Square because its Cls, not raw signal
+        return Cls
     
 
 class CMBLensedTemperatureP18(Component):

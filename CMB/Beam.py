@@ -44,20 +44,38 @@ class ChromaticGaussianBeam:
         self.scale_dict = {n:s for n, s in zip(self.bands, self.scale)}
 
 
-    def power(self, ell, nu):
+    def get_scale(self, nu):
+
+        nu_label = self.bands[np.argmin(np.abs(nu - self.bands))]
+        scale    = self.scale_dict[nu_label] * 1/60 * np.pi/180 / np.sqrt(8 * np.log(2)) 
+
+        return scale
+
+
+    def power(self, ell, nu, nu2 = None):
+
+        nu2 = nu2 if nu2 is not None else nu
+        s1  = self.get_scale(nu)
+        s2  = self.get_scale(nu2)
+        
+        B_ell = np.exp( -(s1**2 + s2**2) * ell*(ell + 1)/2)
+
+        return B_ell
+    
+
+    def powermatrix(self, ell, nu):
 
         nu  = np.atleast_1d(nu)
         ell = np.atleast_1d(ell)
 
-        B_ell = np.zeros([nu.size, ell.size])
+        B_ell = np.zeros([nu.size, nu.size, ell.size])
         for n_i in range(nu.size):
-            
-            nu_i = nu[n_i]
-            # assert nu_i in self.bands, f"{self.name} can only be run with nu \in {self.bands}. You passed nu = {nu_i}]"
-            nu_label = self.bands[np.argmin(np.abs(nu_i - self.bands))]
+            for n_j in range(nu.size):
 
-            s          = self.scale_dict[nu_label] * 1/60 * np.pi/180 / np.sqrt(8 * np.log(2)) 
-            B_ell[n_i] = np.exp( -s**2 * ell*(ell + 1)/2)
+                s1 = self.get_scale(nu[n_i])
+                s2 = self.get_scale(nu[n_j])
+
+                B_ell[n_i, n_j] = np.exp( -(s1**2 + s2**2) * ell*(ell + 1)/2)
 
         return B_ell
     
@@ -98,18 +116,35 @@ class ConvolvedComponent:
         self.Component     = Component
         self.ChromaticBeam = ChromaticBeam
 
-    def power(self, ell, nu):
+    def power(self, ell, nu, nu2 = None):
 
         if isinstance(self.Component, NoiseComponent):
-            return self.Component.power(ell, nu) #Noise already has beam in it
+            return self.Component.power(ell, nu, nu2) #Noise already has beam in it
         else:
-            return self.ChromaticBeam.power(ell, nu)**2 * self.Component.power(ell, nu)
+            return self.ChromaticBeam.power(ell, nu, nu2) * self.Component.power(ell, nu, nu2)
+        
+    def powermatrix(self, ell, nu):
+
+        if isinstance(self.Component, NoiseComponent):
+            return self.Component.powermatrix(ell, nu, nu2) #Noise already has beam in it
+        else:
+            return self.ChromaticBeam.powermatrix(ell, nu, nu2) * self.Component.powermatrix(ell, nu, nu2)
+        
 
 
 class DeconvolvedComponent(ConvolvedComponent):
-    def power(self, ell, nu):
+    
+    def power(self, ell, nu, nu2 = None):
 
         if isinstance(self.Component, NoiseComponent):
-            return 1/self.ChromaticBeam.power(ell, nu)**2 * self.Component.power(ell, nu) #Noise already has beam in it
+            return 1/self.ChromaticBeam.power(ell, nu, nu2) * self.Component.power(ell, nu, nu2) #Noise already has beam in it
         else:
-            return self.Component.power(ell, nu)
+            return self.Component.power(ell, nu, nu2)
+        
+    
+    def powermatrix(self, ell, nu):
+
+        if isinstance(self.Component, NoiseComponent):
+            return 1/self.ChromaticBeam.powermatrix(ell, nu) * self.Component.powermatrix(ell, nu) #Noise already has beam in it
+        else:
+            return self.Component.powermatrix(ell, nu)

@@ -27,16 +27,10 @@ class BaseILC:
         Cov = np.zeros([self.Nfreq, self.Nfreq, self.lmax + 1])
         ell = np.arange(2, self.lmax + 1)
         for n in range(self.Ncomp):
-            comp  = self.Components[n]
-            comp  = comp.power(ell, self.freq)
+            comp = self.Components[n]
+            comp = comp.powermatrix(ell, self.freq)
 
-            #We add decorrelated noise, but totally correlated foregrounds
-            if isinstance(self.Components[n].Component, NoiseComponent):
-                term = np.einsum('ij,jl,jk -> ikl', np.eye(self.Nfreq), comp, np.eye(self.Nfreq))
-            else:
-                term = np.sqrt(comp[:, None] * comp[None, ...]) * np.sign(comp[:, None])
-            
-            Cov[..., 2:] += term
+            Cov[..., 2:] += comp
 
         return Cov
     
