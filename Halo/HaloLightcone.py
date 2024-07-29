@@ -1,7 +1,7 @@
 import numpy as np
 from scipy import interpolate
 from astropy.cosmology import FlatwCDM
-import multiprocessing as mp
+import healpy as hp
 from astropy import units as u
 import joblib
 
@@ -22,8 +22,9 @@ class MakeLightcone(object):
         self.njobs = njobs
 
         #Set up interpolator to quick-convert distance to redshift
+        #Purposefully written to be unrealistically broad in redshift
         z_hr = np.linspace(0, 200, 100_000)
-        d_hr = cosmo_fiducial.comoving_distance(z_hr) #in Mpc
+        d_hr = self.cosmo_fiducial.comoving_distance(z_hr) #in Mpc
         self.my_z_at_value = interpolate.CubicSpline(d_hr,z_hr)
         del z_hr, d_hr
 
@@ -41,7 +42,7 @@ class MakeLightcone(object):
         return np.concatenate(final_output, axis = 0)
 
 
-    def single_run(i, h):
+    def single_run(self, i, h):
         
         #Get minimum and maximum point of shell
         d_min = self.comoving_edges[i].value
@@ -72,16 +73,11 @@ class MakeLightcone(object):
                     new_y = new_y[mask]
                     new_z = new_z[mask]
 
-                    #Define angular positions in lightcone
-                    #Using crazy high NSIDE because we are transforming
-                    #discrete points, not a map
-                    index   = hp.pixelfunc.vec2pix(8192*32, new_x, new_y, new_z)
-                    ra, dec = hp.pixelfunc.pix2ang(8192*32, index, lonlat = True) #IF CORR IS NOT CONSISTENT THEN RECHECK THIS PART
+                    ra, dec = hp.pixelfunc.vec2ang([new_x, new_y, new_z], lonlat = True)
 
                     final_cat_RA.append(ra)
                     final_cat_DEC.append(dec)
-
-                    final_cat_redshift.append(my_z_at_value(r[mask]))
+                    final_cat_redshift.append(self.my_z_at_value(r[mask]))
 
                     final_cat_properties.append(h[mask])
 
@@ -96,7 +92,7 @@ class MakeLightcone(object):
 
         final_cat_properties = np.concatenate(final_cat_properties)
         for n in h.dtype.names:
-            Catalog[n] = np.concatenate(final_cat_R)[n]
+            Catalog[n] = np.concatenate(final_cat_properties)[n]
 
         return Catalog
     
@@ -115,9 +111,10 @@ class MakeNumberDensityShells(object):
         
         def single_run(i):
 
-            Mask = (halo_lightcone_catalog['z'] > z_bin_edges[i]) & (halo_lightcone_catalog['z'] < z_bin_edges[i + 1])
+            h    = halo_lightcone_catalog #Simple alias
+            Mask = (h['z'] > self.z_bin_edges[i]) & (h['z'] < self.z_bin_edges[i + 1])
 
-            pix = hp.ang2pix(self.NSIDE, ra[Mask], dec[Mask], lonlat = True)
+            pix = hp.ang2pix(self.NSIDE, h['ra'][Mask], h['dec'][Mask], lonlat = True)
         
             unique_pix, idx_rep = np.unique(pix, return_inverse=True)
 
@@ -138,6 +135,7 @@ class MakeNumberDensityShells(object):
             for o in outputs: number_density[o[0], :] = o[1]
 
         return number_density
+
 
 class MakeNumberDensityBins(MakeTomographicBins):
 
