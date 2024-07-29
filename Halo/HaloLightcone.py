@@ -45,8 +45,8 @@ class MakeLightcone(object):
     def single_run(self, i, h):
         
         #Get minimum and maximum point of shell
-        d_min = self.comoving_edges[i].value
-        d_max = self.comoving_edges[i + 1].value
+        d_min = self.comoving_edges[i]
+        d_max = self.comoving_edges[i + 1]
 
         replicas_max = np.ceil(d_max/self.Boxsize).astype(int) #Number of replicas needed
 
