@@ -76,7 +76,7 @@ class MinVarILC(BaseILC):
 
         denom = np.einsum("i, ijl, j -> l", a, C_inv, a)
 
-        Nell  = 1/np.where(denom != 0, denom, np.inf)[None, :]
+        Nell  = 1/np.where(denom != 0, denom, np.inf)
         Nell *= np.power(1e-6, 2) #Convert muK to y units. Square due to Cls
 
         return Nell 
@@ -89,3 +89,4 @@ class MVtSZMaker(MinVarILC):
         super().__init__(Beam = self.Beam, Components = self.Components, lmax = lmax, frequencies = self.Beam.bands)
 
     def gen_weights(self, *args, **kwargs): return super().gen_weights(tSZ() * Tcmb)
+    def gen_Nell(self, *args, **kwargs):    return super().gen_Nell(tSZ() * Tcmb)

@@ -34,7 +34,7 @@ class MakeLightcone(object):
         jobs = [joblib.delayed(self.single_run)(i, halo_catalogs[i]) for i in np.arange(len(halo_catalogs))]
 
         with joblib.parallel_backend("loky"):
-            outputs = joblib.Parallel(n_jobs = self.n_jobs, verbose=10)(jobs)
+            outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
 
             final_output = []
             for o in outputs: final_output.append(o)
