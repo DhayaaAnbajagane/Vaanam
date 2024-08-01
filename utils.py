@@ -209,8 +209,8 @@ def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):
     Catalog['y'] = halo_center[:,1]
     Catalog['z'] = halo_center[:,2]
 
-    Catalog['rhalf'] = Boxsize_Mpc * halos["rMax"]
-    Catalog['M']     = np.log10(halos['fMAss']*particle_mass)
+    Catalog['rhalf'] = Boxsize_Mpc * halos["rMax"] #In Mpc (NOT Mpc/h)
+    Catalog['M']     = halos['fMAss']*particle_mass #In Msun (NOT Msun/h) 
 
     return Catalog
 
