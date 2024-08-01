@@ -11,23 +11,22 @@ class MakeLightcone(object):
 
     def __init__(self, OmegaM, h, w0, z_bin_edges, Boxsize, njobs = -1):
 
-        self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
+        self.cosmo_fiducial = FlatwCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
         self.z_bin_edges    = z_bin_edges
 
-        comoving_edges  = self.cosmo_fiducial.comoving_distance(z_bin_edges).value
+        comoving_edges      = self.cosmo_fiducial.comoving_distance(z_bin_edges).value
         self.comoving_edges = comoving_edges
 
         self.Boxsize = Boxsize
-
-        self.njobs = njobs
+        self.njobs   = njobs
 
 
     def process(self, halo_catalogs):
         
         assert len(self.z_bin_edges) - 1 == len(halo_catalogs), "The number of redshift bins is different from number of halo catalog"
-        jobs = [joblib.delayed(self.single_run)(i, halo_catalogs[i]) for i in np.arange(len(halo_catalogs))]
-
+        
         with joblib.parallel_backend("loky"):
+            jobs    = [joblib.delayed(self.single_run)(i, halo_catalogs[i]) for i in np.arange(len(halo_catalogs))]
             outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
 
             final_output = []
@@ -45,7 +44,7 @@ class MakeLightcone(object):
         #Set up interpolator to quick-convert distance to redshift
         #Purposefully written to be unrealistically broad in redshift
         #Need to do this within each process, for some reason
-        z_hr = np.linspace(0, 200, 100_000)
+        z_hr = np.linspace(0, 30, 1000)
         d_hr = self.cosmo_fiducial.comoving_distance(z_hr) #in Mpc
         my_z_at_value = interpolate.CubicSpline(d_hr,z_hr)
         del z_hr, d_hr
@@ -68,16 +67,14 @@ class MakeLightcone(object):
                     new_z = h['z'] + z_i*self.Boxsize
 
                     #Select only halos that lie within radial shell
-                    r    = np.sqrt(new_x**2 + new_y**2 + new_z**2)
-                    mask = (r >= d_min) & (r < d_max)
+                    r     = np.sqrt(new_x**2 + new_y**2 + new_z**2)
+                    mask  = (r >= d_min) & (r < d_max)
 
                     new_x = new_x[mask]
                     new_y = new_y[mask]
                     new_z = new_z[mask]
 
-                    # print(my_z_at_value(40))
-
-                    ra, dec = hp.pixelfunc.vec2ang(np.array([new_x, new_y, new_z]), lonlat = True)
+                    ra, dec = hp.pixelfunc.vec2ang(np.array([new_x, new_y, new_z]).T, lonlat = True)
 
                     final_cat_RA.append(ra)
                     final_cat_DEC.append(dec)
