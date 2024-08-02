@@ -131,13 +131,17 @@ class MakeTomographicBins(BaseMemmapParallel):
 
     def process(self, shells):
 
-        def single_run(i, shells):
+        path = os.environ['TMPDIR'] + '/tmp_shells_%d.npy' % np.random.randint(2**60)
+        np.save(path, shells)
+        s    = np.load(path, mmap_mode = 'r')
+
+        def single_run(i):
 
             output  = 0
             weights = self.n_of_z[i]
 
             for k_i in range(shells.shape[0]):                
-                output += shells[k_i]*weights[k_i]
+                output += s[k_i]*weights[k_i]
 
 
             #if NSIDE provided then convert map
@@ -147,11 +151,14 @@ class MakeTomographicBins(BaseMemmapParallel):
             return i, output
 
         with joblib.parallel_backend("loky"):
-            jobs      = [joblib.delayed(single_run)(i, shells) for i in np.arange(len(self.n_of_z))]
+            jobs      = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
             outputs   = self.JoblibParallel(jobs)
             Npix      = hp.nside2npix(self.NSIDE) if isinstance(self.NSIDE, int) else shells.shape[1]
             tomo_bins = np.zeros([len(self.n_of_z), Npix], dtype = np.float32)
             for o in outputs: tomo_bins[o[0], :] = o[1]
+
+        #Cleanup tmpfile after use is done
+        os.remove(path)
 
         return tomo_bins
     

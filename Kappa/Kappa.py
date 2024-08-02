@@ -7,6 +7,7 @@ from astropy import units as u
 import joblib
 from tqdm import tqdm
 import gc
+import os
 
 from ..utils import MakeTomographicBins, BaseMemmapParallel
 
@@ -77,15 +78,28 @@ class MakeKappaShells(BaseMemmapParallel):
         
         
     def process(self, density_shells):
-    
+        
+        path = os.environ['TMPDIR'] + '/tmp_shells_%d.npy' % np.random.randint(2**60)
+        np.save(path, density_shells)
+        d    = np.load(path, mmap_mode = 'r')
+
         def single_run(i):
             
-            m = raytrace_integration(kappa_prefactor = self.kappa_pref_evaluated, 
-                                     density_shells = density_shells[:i + 1],
-                                     a_centre = 1/(1 + self.z_center[:i + 1]),
-                                     comoving_edges = self.comoving_edges[:i + 2])
+            tmp_edges       = self.comoving_edges[:i + 2] #Select up to index i and then one more
+            dr_array        = tmp_edges[1:] - tmp_edges[:-1]
+            comoving_max    = tmp_edges[-1]
+            comoving_centre = 0.5*(tmp_edges[:-1] + tmp_edges[1:])
+            a_center        = 1/(1 + self.z_center[:i + 1])
 
-            return i, m
+            #Lensing efficiency kernel
+            comoving_prefactors = dr_array * (comoving_max - comoving_centre) * comoving_centre / (comoving_max * a_center)
+            comoving_prefactors *= self.kappa_pref_evaluated
+            
+            K = 0
+            for i in range(dr_array.size):
+                K += comoving_prefactors[i]*d[i]
+
+            return i, K
 
         
         with joblib.parallel_backend("loky"):            
@@ -97,6 +111,9 @@ class MakeKappaShells(BaseMemmapParallel):
             for o in outputs: kappa[o[0], :] = o[1]
 
             del outputs; gc.collect()
+
+        #Cleanup tmpfile after use is done
+        os.remove(path)
 
         return kappa
     
