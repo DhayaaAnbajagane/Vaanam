@@ -4,6 +4,7 @@ from astropy.cosmology import FlatwCDM
 import healpy as hp
 from astropy import units as u
 import joblib
+import warnings
 
 from ..utils import MakeTomographicBins
 
@@ -76,6 +77,13 @@ class MakeLightcone(object):
 
                     ra, dec = hp.pixelfunc.vec2ang(np.array([new_x, new_y, new_z]).T, lonlat = True)
 
+                    #eps to prevent errors in healpy operations when we set 
+                    #angles to be exactly dec = -90, 90. This offset we do is 0.00003 arcsec
+                    #so it is totally negligible for actual data!
+                    if len(dec) > 0:
+                        eps = 1e-8
+                        dec = np.clip(dec, -90 + eps, 90 - eps)
+
                     final_cat_RA.append(ra)
                     final_cat_DEC.append(dec)
                     final_cat_redshift.append(my_z_at_value(r[mask]))
@@ -85,7 +93,7 @@ class MakeLightcone(object):
                     Total_size += mask.sum()
 
         
-        dtype   = [f for f in h.dtype.descr if f[0] not in ['x', 'y', 'z']] + [('z','>f'), ('ra','>f'), ('dec','>f')]
+        dtype   = [f for f in h.dtype.descr if f[0] not in ['x', 'y', 'z']] + [('z', np.float64), ('ra', np.float64), ('dec', np.float64)]
         Catalog = np.zeros(Total_size, dtype = dtype)
 
         if Total_size > 0:
