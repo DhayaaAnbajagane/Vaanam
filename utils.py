@@ -1,7 +1,7 @@
 import numpy as np
 import healpy as hp
 from scipy import interpolate
-import joblib, os
+import joblib, os, gc
 from astropy import units as u
 from astropy.cosmology import FlatwCDM
 
@@ -131,29 +131,30 @@ class MakeTomographicBins(BaseMemmapParallel):
 
     def process(self, shells):
 
-        path = os.environ['TMPDIR'] + '/tmp_shells_%d.npy' % np.random.randint(2**60)
-        np.save(path, shells)
-        s    = np.load(path, mmap_mode = 'r')
+        shape = shells.shape
+        path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
+        np.save(path, shells); del shells; gc.collect()
 
         def single_run(i):
 
             output  = 0
             weights = self.n_of_z[i]
 
-            for k_i in range(shells.shape[0]):                
+            s = np.load(path, mmap_mode = 'r')
+            for k_i in range(s.shape[0]):                
                 output += s[k_i]*weights[k_i]
-
 
             #if NSIDE provided then convert map
             if isinstance(self.NSIDE, int):
-                output = hp.ud_grade(output, self.NSIDE)
+                if self.NSIDE != hp.npix2nside(output.size):
+                    output = hp.ud_grade(output, self.NSIDE)
 
             return i, output
 
         with joblib.parallel_backend("loky"):
             jobs      = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
             outputs   = self.JoblibParallel(jobs)
-            Npix      = hp.nside2npix(self.NSIDE) if isinstance(self.NSIDE, int) else shells.shape[1]
+            Npix      = hp.nside2npix(self.NSIDE) if isinstance(self.NSIDE, int) else shape[1]
             tomo_bins = np.zeros([len(self.n_of_z), Npix], dtype = np.float32)
             for o in outputs: tomo_bins[o[0], :] = o[1]
 
@@ -205,7 +206,8 @@ def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):
     #We save particle mass in units of Msun (not Msun/h)
     particle_mass  = (rho_crit * Lbox**3).value
 
-    Catalog = np.zeros(len(halos), dtype = [('M','>f'), ('rhalf','>f'), ('x','>f'), ('y','>f'), ('z','>f')])
+    t       = np.float64
+    Catalog = np.zeros(len(halos), dtype = [('M', t), ('rhalf', t), ('x', t), ('y', t), ('z', t)])
 
     #Positions go from -0.5 < r < 0.5 in box units.
     #Need to transform to Mpc/h units, 0 < r < L_box

@@ -4,10 +4,9 @@ from scipy import interpolate
 from astropy.cosmology import FlatwCDM
 from astropy import constants as const
 from astropy import units as u
-import joblib
+import joblib, os, gc
 from tqdm import tqdm
-import gc
-import os
+
 
 from ..utils import MakeTomographicBins, BaseMemmapParallel
 
@@ -79,9 +78,9 @@ class MakeKappaShells(BaseMemmapParallel):
         
     def process(self, density_shells):
         
-        path = os.environ['TMPDIR'] + '/tmp_shells_%d.npy' % np.random.randint(2**60)
-        np.save(path, density_shells)
-        d    = np.load(path, mmap_mode = 'r')
+        shape = density_shells.shape
+        path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
+        np.save(path, density_shells); del density_shells; gc.collect()
 
         def single_run(i):
             
@@ -96,6 +95,7 @@ class MakeKappaShells(BaseMemmapParallel):
             comoving_prefactors *= self.kappa_pref_evaluated
             
             K = 0
+            d = np.load(path, mmap_mode = 'r')
             for i in range(dr_array.size):
                 K += comoving_prefactors[i]*d[i]
 
@@ -103,13 +103,15 @@ class MakeKappaShells(BaseMemmapParallel):
 
         
         with joblib.parallel_backend("loky"):            
-            jobs    = [joblib.delayed(single_run)(i) for i in np.arange(density_shells.shape[0])]
+            jobs    = [joblib.delayed(single_run)(i) for i in np.arange(shape[0])]
 
             outputs = self.JoblibParallel(jobs)
-            shape   = density_shells.shape
-            kappa   = np.zeros(shape, dtype = np.float32)    
-            for o in outputs: kappa[o[0], :] = o[1]
+            kappa   = [0] * len(outputs)
 
+            for o in outputs: kappa[o[0]] = o[1]
+            
+            kappa   = np.array(kappa)
+            
             del outputs; gc.collect()
 
         #Cleanup tmpfile after use is done
