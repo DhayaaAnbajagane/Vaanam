@@ -9,6 +9,12 @@ from .Beam import BeamSPT, BeamSO, BeamPlanck, BeamS4Wide
 from .ILC import MVtSZMaker
 
 
+class PlancktSZMaker(MVtSZMaker):
+
+    Beam       = BeamPlanck()
+    Components = [CMBLensedTemperatureP18(), InfraredClusteredG15(), InfraredPoissonG15(), RadioG15(), NoisePlanck()]
+
+
 class SPT3GtSZMaker(MVtSZMaker):
 
     Beam       = BeamSPT()
