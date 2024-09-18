@@ -101,6 +101,10 @@ class BeamSPT(ChromaticGaussianBeam):
     bands = np.array([90,  150, 220]) * 1e9
     scale = np.array([1.7, 1.2, 1.0]) #in arcmin
 
+class BeamACT(ChromaticGaussianBeam):
+    bands = np.array([90,  150, 220]) * 1e9
+    scale = np.array([2.1, 1.4, 1.0]) #in arcmin
+
 class BeamSO(ChromaticGaussianBeam):
     bands = np.array([30,  40,  90,  150, 220, 270]) * 1e9
     scale = np.array([7.4, 5.1, 2.2, 1.4, 1.0, 0.9]) #in arcmin

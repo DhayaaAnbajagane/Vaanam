@@ -80,6 +80,17 @@ class NoiseSPT3G(NoiseComponent):
     lknee = np.array([1200, 2200, 2300])
 
 
+class NoiseACTDR6(NoiseComponent):
+
+    #Using https://arxiv.org/pdf/2307.01258 for Ninst (Table 1)
+    #Using https://arxiv.org/pdf/2007.07290 for 1/f noise (Sec 6)
+
+    bands = np.array([90,   150,  220]) * 1e9
+    Ninst = np.array([20.0, 20.0, 65.0]); Natm = Ninst * 1
+    aknee = np.array([3.0,  3.0,  3.0])
+    lknee = np.array([2000, 3000, 4000])
+
+
 class NoiseSO(NoiseComponent): 
 
     bands = np.array([30, 40, 90, 150, 220, 270]) * 1e9
