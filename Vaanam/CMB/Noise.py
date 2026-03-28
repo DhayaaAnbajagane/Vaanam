@@ -32,7 +32,7 @@ class NoiseComponent:
     def power(self, ell, nu, nu2 = None):
 
         if nu2 != nu:
-            return np.zerps(ell) #Noise uncorrelated between bands
+            return np.zeros(ell) #Noise uncorrelated between bands
         else:
             nu_label = self.bands[np.argmin(np.abs(nu - self.bands))]
 

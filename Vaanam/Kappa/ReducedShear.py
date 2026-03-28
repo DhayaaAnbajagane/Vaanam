@@ -5,7 +5,7 @@ import gc
 
 class MakeReducedShearShells(BaseMemmapParallel):
 
-    def __init__(self, q = 1, NSIDE = None, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, q = 1, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
         '''
         Compute reduced shear as, gamma --> gamma/(1 + q*kappa). Altering q allows one to implement
         effects like magnification, which also go as a*kappa.
