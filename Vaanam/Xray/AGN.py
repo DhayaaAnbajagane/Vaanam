@@ -1,0 +1,388 @@
+import numpy as np
+import healpy as hp
+from scipy import interpolate
+from astropy.cosmology import FlatwCDM
+from astropy import units as u
+import joblib, os, gc
+from tqdm import tqdm
+
+from .Bandpass import EnergyBandPass
+from ..utils import MakeTomographicBins, BaseMemmapParallel
+
+Mpc2cm   = 3.085677581491367e+22 * 1e2
+kev2ergs = 1.60218e-9
+
+def zeta(z): return z
+
+
+class MakeAGNCountRate(BaseMemmapParallel):
+
+    def __init__(self, RhoEmission, OmegaM, h, w0, z_bin_edges, b_AGN = 1, 
+                 seed = None, L_min = 1e37, L_max = 1e50, nL = 100, method_swap_threshold = 30,
+                 n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+
+        self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
+        self.z_bin_edges    = z_bin_edges
+        self.b_AGN          = b_AGN
+        self.RhoEmission    = RhoEmission
+        self.seed           = seed
+
+        z = np.linspace(min(self.z_bin_edges), max(self.z_bin_edges), 10_000)
+        d = self.cosmo_fiducial.comoving_distance(z).value
+        reverse_interp  = interpolate.CubicSpline(d, z)
+
+        comoving_edges  = self.cosmo_fiducial.comoving_distance(z_bin_edges).value
+        comoving_center = (comoving_edges[1:] + comoving_edges[:-1])/2
+        z_center        = reverse_interp(comoving_center) #Get redshift at the central radius of each radial shell
+
+        self.comoving_edges = comoving_edges
+        self.delta_chi      = comoving_edges[1:] - comoving_edges[:-1]
+        self.z_center       = z_center
+        self.AGN_prefactor  = RhoEmission.evaluate(z_center) * self.delta_chi
+
+
+        #At what number counts per pixel do we swap to a field-based method
+        #instead of a catalog-based one
+        self.method_swap_threshold = method_swap_threshold
+
+
+        self.L_min = L_min
+        self.L_max = L_max
+        self.nL    = nL
+
+        super().__init__(n_jobs, tmp_path, max_nbytes, verbose)
+        
+        
+    def _process_nopoisson(self, density_shells):
+        
+        shape = density_shells.shape
+        path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
+        np.save(path, density_shells); del density_shells; gc.collect()
+
+        A = 0
+        d = np.load(path, mmap_mode = 'r')
+        for i in range(shape[0]):
+            A += 1/(4*np.pi) * self.AGN_prefactor[i]*(1 + self.b_AGN*d[i]) #AGN factor already contains the comoving dchi term
+
+        #Cleanup tmpfile after use is done
+        os.remove(path)
+
+        return A
+
+
+    def process(self, density_shells):
+        
+        shape = density_shells.shape
+        path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
+        np.save(path, density_shells); del density_shells; gc.collect()
+
+        inseeds = np.random.default_rng(self.seed).integers(0, 2**60, 10)
+        seeds_a = np.random.default_rng(inseeds[0]).integers(0, 2**60, shape[0])
+        seeds_b = np.random.default_rng(inseeds[1]).integers(0, 2**60, shape[0])
+
+        def single_run(i):
+
+            d = np.load(path, mmap_mode = 'r')
+            rhoL = 0
+
+            rng_a = np.random.default_rng(seed = seeds_a[i])
+            rng_b = np.random.default_rng(seed = seeds_b[i])
+
+            #Volume factors to use for different things
+            V           = 4*np.pi/3* (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3)
+            Area        = shape[1] #In units of pixel counts
+
+            #Now estimate the comoving area per pixel using a simple volume relation
+            #Because the observable below is naively the luminosity per pixel.
+            A_perp      = (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3) / (3*self.delta_chi[i]) * (4*np.pi / shape[1])
+                
+            #Loop over all the different components.
+            for L, I in zip(self.RhoEmission.Luminosity, self.RhoEmission.InstrumentResponse):
+
+                n_3D = L.integrateN(self.z_center[i], Lmin = self.L_min, Lmax = self.L_max, nL = self.nL)
+                N_2D = n_3D * V / Area
+                norm = 1 / A_perp / kev2ergs
+                
+
+                #If we have too few objects per pixel, then use a standard poisson-sampling technique
+                if N_2D < self.method_swap_threshold:
+                    Nagn = N_2D * (1 + self.b_AGN * d[i])
+                    Nobs = rng_a.poisson(np.clip(Nagn, 0, None)) #Clipping so negative tails don't mess with expansion
+                    
+                    if np.sum(Nobs) == 0: continue
+
+                    hpix = np.repeat(np.arange(Nobs.size), Nobs)
+                    Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
+
+                    rhoL = rhoL + np.bincount(hpix, weights = Lrvs, minlength = Nagn.size) * I.evaluate(self.z_center[i]) * norm
+
+                    del hpix, Lrvs, Nobs; gc.collect()
+
+                
+                #Let's use a moment-expansion method to handle the uncertainties
+                else:
+                    
+                    Lmean = L.integrateL(self.z_center[i], self.L_min, self.L_max, self.nL)
+                    Lvar  = L.integrateL2(self.z_center[i], self.L_min, self.L_max, self.nL)
+                    n_eff = n_3D * Lmean**2 / Lvar
+                    n_eff = n_eff * V / Area
+                    Nagn  = n_eff * (1 + self.b_AGN * d[i])
+                    rhoP  = Lmean * rng_a.poisson(np.clip(Nagn, 0, None)) / n_eff
+
+                    rhoL  = rhoL + rhoP * I.evaluate(self.z_center[i]) * norm 
+
+            assert not isinstance(rhoL, float), "Somehow we generated zero AGN"
+
+            #Comoving to physical density. Keep 1 factor as comoving since we'll integrate over dchi
+            #Convert from 1/Mpc^3 to 1/cm^2/Mpc. We keep the last 1/Mpc cause we'll integrate along the LoS.
+            rhoL = rhoL * 1/(4*np.pi) * 1/Mpc2cm**2 * (1 + self.z_center[i])**2
+
+            return i, rhoL
+
+
+        with joblib.parallel_backend("loky"):            
+            jobs    = [joblib.delayed(single_run)(i) for i in np.arange(shape[0])]
+
+            outputs = self.JoblibParallel(jobs)
+            AGN     = 0
+
+            for o in outputs: AGN += o[1]
+            
+            del outputs; gc.collect()
+
+        #Cleanup tmpfile after use is done
+        os.remove(path)
+
+        return AGN
+
+
+
+class BaseA15LuminosityFunction:
+
+    model_band = [2.0, 10.0] #in keV
+    
+    def __init__(self):
+        pass
+    
+    def evaluate(self, Lx, z):
+
+        Lr   = Lx / self.Lstar(z)
+        phi  = self.K(z) / (np.power(Lr, self.gamma1(z)) + np.power(Lr, self.gamma2(z)))
+
+        return phi
+    
+    def _integrate(self, z, Lpower, Lmin, Lmax, nL):
+
+        z      = np.atleast_1d(z).astype(float)
+        out    = np.zeros_like(z)
+        Lrange = np.geomspace(Lmin, Lmax, nL)
+        log10L = np.log10(Lrange)
+
+        for i in range(z.size):
+            
+            dphidL = self.evaluate(Lrange, z[i])
+            out[i] = np.trapz(dphidL * np.power(Lrange, Lpower), log10L)
+
+        if out.size == 1: out = out[0]
+        
+        return out
+    
+    def integrateN(self, z, Lmin = 1e30, Lmax = 1e60, nL = 100):
+        return self._integrate(z, 0, Lmin, Lmax, nL)
+    
+    def integrateL(self, z, Lmin = 1e30, Lmax = 1e60, nL = 100):
+        return self._integrate(z, 1, Lmin, Lmax, nL)
+    
+    def integrateL2(self, z, Lmin = 1e30, Lmax = 1e60, nL = 100):
+        return self._integrate(z, 2, Lmin, Lmax, nL)
+
+    def sample(self, z, Nsample, rng, Lmin, Lmax, nL = 1000):
+
+        L          = np.geomspace(Lmin, Lmax, nL)
+        log10L     = np.log10(L)
+        dn_dlog10L = self.evaluate(L, z)
+
+        #Subtract off so the first cumulative probability is 0
+        cumulative = (np.cumsum(dn_dlog10L) - dn_dlog10L[0]) / np.sum(dn_dlog10L[1:])
+        
+        #And need a mask to make sure we don't get non-bijective functions when
+        #inverting the relationship.
+        safemsk    = np.diff(cumulative, prepend = -1) != 0
+
+        log10L_rvs = interpolate.PchipInterpolator(cumulative[safemsk], log10L[safemsk], extrapolate = False)(rng.uniform(0, 1, size = Nsample))
+
+        return np.power(10, log10L_rvs) 
+    
+    
+    def Lstar(self, z): pass
+    def K(self, z): pass
+    def gamma1(self, z): pass
+    def gamma2(self, z): pass
+    
+
+class A15Unabsorbed(BaseA15LuminosityFunction):
+
+    def Lstar(self, z):     return np.power(10, 43.56 + 0.32*zeta(z) + 0.32*zeta(z)**2 - 0.12*zeta(z)**3)
+    def K(self, z):         return np.power(10, -5.21 + 0.72*zeta(z) - 0.26*zeta(z)**2)
+    def gamma1(self, z):    return np.power(10, -0.44 - 0.52*zeta(z))
+    def gamma2(self, z):    return 2.32
+
+
+class A15Absorbed(BaseA15LuminosityFunction):
+
+    def Lstar(self, z):     return np.power(10, 43.06 + 0.98*zeta(z) - 0.14*zeta(z)**2 + 0.01*zeta(z)**3)
+    def K(self, z):         return np.power(10, -4.48 + 0.76*zeta(z) - 0.37*zeta(z)**2)
+    def gamma1(self, z):    return np.power(10, -0.28 - 0.28*zeta(z))
+    def gamma2(self, z):    return 2.33
+
+
+class A15ComptonThick(A15Absorbed):
+
+    beta_Cthick = 0.34
+    def K(self, z): return self.beta_Cthick * super().K(z)
+
+
+class A15Galaxies(BaseA15LuminosityFunction):
+
+    def evaluate(self, Lx, z):
+
+        A     = np.power(10, -3.59)
+        alpha = 0.81
+        beta  = 2.66
+        zc    = 0.82
+        Lstar = np.power(10, 41.12 + beta * np.log10(1 + min(z, zc)))
+
+        Lr   = Lx / Lstar
+        phi  = A * np.power(Lr, -alpha) * np.exp(-Lr)
+
+        return phi
+
+
+class A15Combined(BaseA15LuminosityFunction):
+
+    def __init__(self):
+        pass
+
+    def evaluate(self, Lx, z):
+        return (A15Absorbed().evaluate(Lx, z) + 
+                A15Unabsorbed().evaluate(Lx, z) + 
+                A15ComptonThick().evaluate(Lx, z) + 
+                A15Galaxies().evaluate(Lx, z))
+
+
+class BaseIR:
+
+    def __init__(self, ref_bandpass, obs_bandpass):
+
+        self.ref_bandpass = ref_bandpass
+        self.obs_bandpass = obs_bandpass
+
+        self.Emin         = min(ref_bandpass.E.min(), obs_bandpass.E.min())
+        self.Emax         = max(ref_bandpass.E.max(), obs_bandpass.E.max())
+        self.NE           = max(ref_bandpass.E.size,  obs_bandpass.E.size)
+        self.Erange       = np.linspace(self.Emin, self.Emax, self.NE)
+
+    def spectra(self, E_keV_rest, z):
+        raise NotImplementedError("Implement a spectra routine. Are you using a Base class?")
+
+    def evaluate(self, z):
+        
+        z      = np.atleast_1d(z).astype(float)
+        result = np.array([self.eval_single(i) for i in z])
+
+        if result.size == 1: result = result[0]
+
+        return result
+
+    def eval_single(self, z):
+        
+        E      = self.Erange
+        Erest  = E * (1 + z)
+        rband  = self.ref_bandpass.kernel(E)
+        oband  = self.obs_bandpass.kernel(E)
+
+        numerator   = np.trapz(self.spectra(Erest, z) * oband / Erest, E)
+        denominator = np.trapz(self.spectra(E, z) * rband, E)
+
+        assert denominator >= 0, f"Normalizing by {denominator} in eval_single at z = {z}. This redshift has zero flux for your energy range."
+        corr   = numerator / denominator
+
+        return corr
+    
+
+class A15UnabsorbedIR(BaseIR):
+
+    def spectra(self, E_keV_rest, z): 
+        return np.power(E_keV_rest, -0.9)
+    
+
+class A15AbsorbedIR(BaseIR):
+
+    def spectra(self, E_keV_rest, z): 
+
+        plaw  = np.power(E_keV_rest, -0.9)
+        sigm  = 1 / (1 + np.exp(-(E_keV_rest - 4.0)/0.5))
+        low   = 1e-2
+        trunc = low + (1 - low) * sigm
+        final = plaw * trunc
+
+        return final
+    
+
+class A15GalaxiesIR(A15UnabsorbedIR):
+    pass
+
+class A15ComptonThickIR(A15AbsorbedIR):
+    pass
+
+
+class CRDensity:
+
+    def __init__(self, Luminosity, InstrumentResponse):
+
+        #Put objects in lists so this class can iterate over
+        #multiple different components instead of just one.
+        if not isinstance(Luminosity, (list, tuple)):
+            Luminosity = [Luminosity,]
+        if not isinstance(InstrumentResponse, (list, tuple)):
+            InstrumentResponse = [InstrumentResponse,]
+
+        self.Luminosity         = Luminosity
+        self.InstrumentResponse = InstrumentResponse
+
+    def evaluate(self, z):
+
+        z = np.atleast_1d(z).astype(float)
+        o = np.zeros_like(z)
+
+        for z_i in range(o.size):
+            for L, I in zip(self.Luminosity, self.InstrumentResponse):
+            
+                #Luminosity is in ergs, rest of our model is in keV.
+                o[z_i] += L.integrateL(z[z_i]) * I.evaluate(z[z_i]) / kev2ergs 
+            
+            #Comoving to physical density. Keep 1 factor as comoving since we'll integrate over dchi
+            o[z_i] *= (1 + z[z_i])**2 
+
+        if o.size == 1: o = o[0]
+
+        #Convert from 1/Mpc^3 to 1/cm^2/Mpc
+        #We keep the last 1/Mpc cause we'll integrate along the LoS.
+        o *= 1/Mpc2cm**2
+        
+        return o
+
+
+
+class A15CRDensity(CRDensity):
+
+    def __init__(self, Bandpass):
+
+        ref     = A15Unabsorbed().model_band
+        x       = np.linspace(ref[0]/2, ref[1]*2, 300)
+        y       = ((x > ref[0]) & (x < ref[1])).astype(float)
+        a       = EnergyBandPass(x, y)
+        b       = Bandpass
+
+        self.Luminosity         = [A15Unabsorbed(), A15Absorbed(), A15ComptonThick(), A15Galaxies()]
+        self.InstrumentResponse = [A15UnabsorbedIR(a, b), A15AbsorbedIR(a, b), A15ComptonThickIR(a, b), A15UnabsorbedIR(a, b)]
