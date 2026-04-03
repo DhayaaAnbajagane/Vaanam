@@ -1,1 +1,1 @@
-from . import constants, Beam, Foregrounds, ILC, Noise, SED, Surveys
+from . import Foregrounds, constants, Beam, ILC, Noise, SED, Surveys

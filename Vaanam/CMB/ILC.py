@@ -22,8 +22,12 @@ class BaseILC:
     def gen_weights(self, target_SED):
         raise NotImplementedError("You are using a Base Class which does not define gen_weights") 
     
+    
     def gen_covariance(self):
 
+        assert self.Ncomp == len(self.Components), ("The number of components has changed from initialization."
+                                                    "If you updated self.Components then update self.Ncomp as well")
+        
         Cov = np.zeros([self.Nfreq, self.Nfreq, self.lmax + 1])
         ell = np.arange(2, self.lmax + 1)
         for n in range(self.Ncomp):
@@ -38,7 +42,7 @@ class BaseILC:
     def go(self, Maps, **wgt_kwargs):
 
         assert len(Maps) == self.Nfreq, f"Running ILC with {self.Nfreq} but only {len(Maps)} provided."
-        NSIDE = hp.npix2nside(Maps[0]); assert self.lmax >= 2*NSIDE, f"You must set lmax ({self.lmax}) >= NSIDE ({NSIDE})" 
+        NSIDE = hp.npix2nside(Maps.shape[1]); assert self.lmax >= 2*NSIDE, f"You must set lmax ({self.lmax}) >= NSIDE ({NSIDE})" 
         Maps  = [hp.map2alm(m, lmax = self.lmax, use_pixel_weights = True) for m in Maps] #Step 1: Map to alms
         wgts  = self.gen_weights(**wgt_kwargs) #Step 1: Make weights per ell per frequency
 
@@ -66,6 +70,7 @@ class MinVarILC(BaseILC):
 
         return wgts
     
+    
     def gen_Nell(self, target_SED):
 
         C = self.gen_covariance()
@@ -75,11 +80,9 @@ class MinVarILC(BaseILC):
         C_inv = np.array([linalg.pinv(c) for c in C.T]).T
 
         denom = np.einsum("i, ijl, j -> l", a, C_inv, a)
-
         Nell  = 1/np.where(denom != 0, denom, np.inf)
-        Nell *= np.power(1e-6, 2) #Convert muK to y units. Square due to Cls
 
-        return Nell 
+        return Nell
     
 
 class MVtSZMaker(MinVarILC):
@@ -88,5 +91,6 @@ class MVtSZMaker(MinVarILC):
         
         super().__init__(Beam = self.Beam, Components = self.Components, lmax = lmax, frequencies = self.Beam.bands)
 
-    def gen_weights(self, *args, **kwargs): return super().gen_weights(tSZ() * Tcmb)
-    def gen_Nell(self, *args, **kwargs):    return super().gen_Nell(tSZ() * Tcmb)
+    #Need to put CMB in microkelvin, so times 1e6
+    def gen_weights(self, *args, **kwargs): return super().gen_weights(tSZ() * Tcmb * 1e6)
+    def gen_Nell(self, *args, **kwargs):    return super().gen_Nell(tSZ() * Tcmb * 1e6)

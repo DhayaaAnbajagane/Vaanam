@@ -75,7 +75,7 @@ class BlackBody(SED):
         return term1 * term2 * term3
 
 
-def convert_B_to_deltaT(nu): return 1/BlackBody(Tcmb).derivative_T(nu) * 1e-6 #Kelvin to microkelvin.
+def convert_B_to_deltaT(nu): return 1/BlackBody(Tcmb).derivative_T(nu) * 1e6 #Kelvin to microkelvin.
 
 class PowerLaw(SED):
     def __init__(self, alpha, **kwargs):
@@ -88,9 +88,9 @@ class PowerLaw(SED):
 
 class ModifiedBlackBody(BlackBody):
     
-    def __init__(self, beta, **kwargs):
+    def __init__(self, T, beta, **kwargs):
         self.beta = beta
-        super().__init__(**kwargs)
+        super().__init__(T, **kwargs)
 
     def eval(self, nu): return nu**self.beta * super().eval(nu) * convert_B_to_deltaT(nu)
     def derivative_T(self, nu): return nu**self.beta * super().derivative_T(nu)

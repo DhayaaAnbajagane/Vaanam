@@ -3,8 +3,8 @@ import healpy as hp
 from scipy import linalg
 
 from .Noise import NoisePlanck, NoiseSPT3G, NoiseACTDR6, NoiseSO, NoiseS4Wide
-from .Foregrounds import (CMBLensedTemperatureP18, kSZG15, RadioG15, 
-                          InfraredClusteredG15, InfraredPoissonG15)
+from .Foregrounds.Analytic import (CMBLensedTemperatureP18, kSZG15, RadioG15, 
+                                   InfraredClusteredG15, InfraredPoissonG15)
 from .Beam import BeamSPT, BeamSO, BeamPlanck, BeamS4Wide, BeamACT
 from .ILC import MVtSZMaker
 

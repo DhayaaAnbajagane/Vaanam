@@ -2,8 +2,12 @@ import numpy as np
 from scipy import interpolate
 import os
 
-from .SED import ModifiedBlackBody, PowerLaw, Uniform
-from .constants import Tcmb
+from ..SED import ModifiedBlackBody, PowerLaw, Uniform
+from ..constants import Tcmb
+
+
+__all__ = ['Cls', 'Component', 'CMBLensedTemperatureP18', 'kSZG15', 'InfraredPoissonG15', 
+           'InfraredClusteredG15', 'RadioG15']
 
 class Cls:
     """
@@ -49,7 +53,7 @@ class Component:
 class CMBLensedTemperatureP18(Component):
     
     def Cl_func(ell): 
-        F   = np.loadtxt(os.path.join(os.path.dirname(__file__), 'theorymodels/Planck18_Theory.txt'))
+        F   = np.loadtxt(os.path.join(os.path.dirname(__file__), '../theorymodels/Planck18_Theory.txt'))
         F[:, 1] /= F[:, 0] * (F[:, 0] + 1) / (2*np.pi) #Convert from D_ell to C_ell
         F   = interpolate.interp1d(F[:, 0], F[:, 1], kind = 'linear', bounds_error = False, fill_value = 'extrapolate') 
         return np.where((ell > 1), F(ell), 0)
@@ -61,7 +65,7 @@ class CMBLensedTemperatureP18(Component):
 class kSZG15(Component):
 
     def Cl_func(ell): 
-        F = np.loadtxt(os.path.join(os.path.dirname(__file__), 'theorymodels/G15_kSZ_Theory.txt'))
+        F = np.loadtxt(os.path.join(os.path.dirname(__file__), '../theorymodels/G15_kSZ_Theory.txt'))
         F[:, 1] /= F[:, 0] * (F[:, 0] + 1) / (2*np.pi) #Convert from D_ell to C_ell
         F = interpolate.interp1d(F[:, 0], F[:, 1], kind = 'linear', bounds_error = False, fill_value = 'extrapolate') 
         return np.where((ell > 1), F(ell), 0)
