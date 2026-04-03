@@ -7,6 +7,7 @@ import joblib, os, gc
 
 from ..utils import MakeTomographicBins, BaseMemmapParallel
 
+__all__ = ['MakeNLAShells', 'MakeNLABins']
 
 def _E_sq(z, om0): return om0 * (1 + z) ** 3 + 1 - om0
 def _f_integrand(z, om0): return (z + 1) / (_E_sq(z, om0)) ** 1.5
@@ -65,7 +66,7 @@ def _F_nla(z, om0, A_ia, rho_c1, eta=0.0, z0=0.0, lbar=0.0, l0=1e-9, beta=0.0):
     return prefactor * inverse_linear_growth * redshift_dependence * luminosity_dependence
 
 
-class MakeNLA(BaseMemmapParallel):
+class MakeNLAShells(BaseMemmapParallel):
 
     def __init__(self, OmegaM, h, w0, z_bin_edges, A_ia, rho_c1, 
                  eta=0.0, z0=0.0, lbar=0.0, l0=1e-9, beta=0.0, 

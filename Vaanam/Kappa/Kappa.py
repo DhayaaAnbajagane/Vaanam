@@ -5,7 +5,6 @@ from astropy.cosmology import FlatwCDM
 from astropy import constants as const
 from astropy import units as u
 import joblib, os, gc
-from tqdm import tqdm
 
 
 from ..utils import MakeTomographicBins, BaseMemmapParallel
