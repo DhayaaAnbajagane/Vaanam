@@ -1,7 +1,7 @@
 from ..utils import MakeTomographicBins, kappa_to_shear, shear_to_kappa
 import numpy as np
 import joblib
-import gc
+import gc, os
 
 
 class MakeKappaBinsSC(MakeTomographicBins):
@@ -23,39 +23,44 @@ class MakeKappaBinsSC(MakeTomographicBins):
         elif isinstance(self.bias, (list, np.ndarray),):
             assert kappa_shells.shape[0] == len(self.bias), "The number of bins for n(z) is different from number of bias values"
 
+        
+        assert kappa_shells.shape == density_shells.shape, f"Density shape ({density_shells.shape}) not the same as Kappa shape ({kappa_shells.shape})"
+        
+        
+        shape = kappa_shells.shape
+        kpath = self.tmp_path + '/tmp_kshells_%d.npy' % np.random.randint(2**60)
+        np.save(kpath, kappa_shells); del kappa_shells; gc.collect()
 
-        #First convert kappa to gamma
-        #Source clustering needs to be applied to the shear field,
-        #not the convergence field.
-        gamma1 = np.zeros_like(kappa_shells, dtype = np.float64)
-        gamma2 = np.zeros_like(kappa_shells, dtype = np.float64)
+        dpath = self.tmp_path + '/tmp_dshells_%d.npy' % np.random.randint(2**60)
+        np.save(dpath, density_shells); del density_shells; gc.collect()
 
-        zero_Bmodes = np.zeros_like(kappa_shells[0], dtype = np.float64) #To use for kappa_Bmodes, which are always zero for noiseless array
+        SAVEINT = np.random.randint(2**60)
 
-
-        def convert_kappa(i, k):
+        #First convert kappa to gamma since source clustering needs 
+        #to be applied to the shear field, not the convergence field.
+        def convert_kappa(i):
             
-            g1, g2 = kappa_to_shear(k, zero_Bmodes)
+            k      = np.load(kpath, mmap_mode = 'r')[i]
+            g1, g2 = kappa_to_shear(k, np.zeros_like(k)); del k; gc.collect()
 
-            return i, g1, g2
+            rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_gammashell_{i}.npy'
+            np.save(rpath, np.vstack([g1, g2]))
+
+            return i
 
 
         #Run in parallel
         with joblib.parallel_backend("loky"):
 
-            jobs    = [joblib.delayed(convert_kappa)(i, kappa_shells[i]) for i in np.arange(kappa_shells.shape[0])]  
+            jobs    = [joblib.delayed(convert_kappa)(i) for i in np.arange(shape[0])]  
             outputs = self.JoblibParallel(jobs)
-            
-            #from tqdm import tqdm
-            #outputs = [convert_kappa(i, kappa_shells[i]) for i in tqdm(np.arange(kappa_shells.shape[0]))]
-            del kappa_shells; gc.collect()
 
-            for o in outputs:
-                gamma1[o[0], :] = o[1]
-                gamma2[o[0], :] = o[2]
-        
+            assert np.concatenate(outputs).size == shape[0], "Number of outputs doesn't match number of shells"
 
-            del outputs; gc.collect()
+
+        #We can free up the kappa field from disk now
+        os.remove(kpath)
+
 
         #Now assemble the shear fields into tomographic bins
         def single_run(i):
@@ -63,10 +68,14 @@ class MakeKappaBinsSC(MakeTomographicBins):
             g1, g2, d = 0., 0., 0.
             weights = self.n_of_z[i]
 
-            for k_i in range(gamma1.shape[0]):           
-                w_i = weights[k_i] * (1 + self.bias[i] * density_shells[k_i])    
-                g1 += gamma1[k_i]  * w_i
-                g2 += gamma2[k_i]  * w_i
+            density = np.load(dpath, mmap_mode = 'r')
+            for k_i in range(density.shape[0]):    
+
+                gamma12 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_gammashell_{k_i}.npy', mmap_mode = 'r')       
+                
+                w_i = weights[k_i] * (1 + self.bias[i] * density[k_i])
+                g1 += gamma12[k_i, 0] * w_i
+                g2 += gamma12[k_i, 1] * w_i
                 d  += w_i
 
             g1 /= d
@@ -80,8 +89,6 @@ class MakeKappaBinsSC(MakeTomographicBins):
         with joblib.parallel_backend("loky"):
             jobs    = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
             outputs = self.JoblibParallel(jobs)
-        
-            shape   = gamma1.shape; del gamma1, gamma2, density_shells
 
             k = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float64)
             d = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float64)
@@ -89,6 +96,12 @@ class MakeKappaBinsSC(MakeTomographicBins):
             for o in outputs:
                 k[o[0], :] = o[1]
                 d[o[0], :] = o[2]
+
+        
+        #Now cleanup the density shells and the shear shells
+        os.remove(dpath)
+        for k_i in range(shape[0]):    
+            os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_gammashell_{k_i}.npy')
 
         return k, d
 
