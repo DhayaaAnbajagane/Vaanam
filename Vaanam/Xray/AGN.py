@@ -93,7 +93,7 @@ class MakeAGNCountRate(BaseMemmapParallel):
             i_end = np.max(i_array)
 
             rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_agnhell_{i_beg}_{i_end}.npy'
-            np.save(rpath, np.zeros([len(self.out_freqs), d.shape[1]], dtype = float))
+            np.save(rpath, np.zeros(d.shape[1], dtype = float))
             rhoL  = np.load(rpath, mmap_mode = 'r+')
 
             for i in i_array:
