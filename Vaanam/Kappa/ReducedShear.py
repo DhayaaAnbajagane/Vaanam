@@ -33,8 +33,10 @@ class MakeReducedShearShells(BaseMemmapParallel):
             
             g1, g2 = kappa_to_shear(k, zero_Bmodes)
             
-            g1 /= (1 - self.q[i] * k)
-            g2 /= (1 - self.q[i] * k)
+            #First piece is the (linear order) magnification term and the second piece is
+            #the fully non-linear reduced shehar effect.
+            g1 *= (1 + self.q[i] * k) / (1 - k)
+            g2 *= (1 + self.q[i] * k) / (1 - k)
             
             kappa = shear_to_kappa(g1, g2)
 
