@@ -62,9 +62,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
             with joblib.parallel_backend("loky"):
                 self.JoblibParallel([joblib.delayed(convert_kappa)(i) for i in inds])
 
-            g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap = 'r+')
-            g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap = 'r+')
-            d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap = 'r+')
+            g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap_mode = 'r+')
+            g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap_mode = 'r+')
+            d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap_mode = 'r+')
 
                 
             density_shells = np.load(dpath, mmap_mode = 'r')
@@ -88,9 +88,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
             del g1, g2, d; gc.collect()
 
 
-        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell_{k_i}.npy', mmap = 'r')
-        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell_{k_i}.npy', mmap = 'r')
-        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell_{k_i}.npy', mmap = 'r')
+        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell_{k_i}.npy', mmap_mode = 'r')
+        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell_{k_i}.npy', mmap_mode = 'r')
+        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell_{k_i}.npy', mmap_mode = 'r')
 
         g1 /= d
         g2 /= d
