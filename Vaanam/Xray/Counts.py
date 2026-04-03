@@ -32,6 +32,9 @@ class ApplyHIAbsorption(BaseMemmapParallel):
         #Apply normalization
         tau = tau / np.sum(dE)
 
+        assert np.all(tau <= 1), "We have a tau > 1. HI absorportion cannot lead to tau > 1. Check the input map."
+        assert np.all(tau >= 0), "We have a tau < 0. HI absorportion cannot lead to negative factors. Check the input map."
+
         return tau
 
 

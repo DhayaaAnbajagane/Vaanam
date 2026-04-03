@@ -19,6 +19,7 @@ class MakeAGNCountRate(BaseMemmapParallel):
 
     def __init__(self, RhoEmission, OmegaM, h, w0, z_bin_edges, b_AGN = 1, 
                  seed = None, L_min = 1e37, L_max = 1e50, nL = 100, method_swap_threshold = 30,
+                 use_abundance_match = False,
                  n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
@@ -44,6 +45,9 @@ class MakeAGNCountRate(BaseMemmapParallel):
         #At what number counts per pixel do we swap to a field-based method
         #instead of a catalog-based one
         self.method_swap_threshold = method_swap_threshold
+
+        #Should we abundance match the Lx samples using the local density
+        self.use_abundance_match   = use_abundance_match
 
 
         self.L_min = L_min
@@ -80,10 +84,14 @@ class MakeAGNCountRate(BaseMemmapParallel):
         seeds_a = np.random.default_rng(inseeds[0]).integers(0, 2**60, shape[0])
         seeds_b = np.random.default_rng(inseeds[1]).integers(0, 2**60, shape[0])
 
+        SAVEINT = np.random.randint(2**60)
+
         def single_run(i):
 
-            d = np.load(path, mmap_mode = 'r')
-            rhoL = 0
+            d     = np.load(path, mmap_mode = 'r')
+            rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_agnshell{i}.npy'
+            np.save(rpath, np.zeros(d.shape[1], dtype = float))
+            rhoL  = np.load(rpath, mmap_mode = 'r+')
 
             rng_a = np.random.default_rng(seed = seeds_a[i])
             rng_b = np.random.default_rng(seed = seeds_b[i])
@@ -102,6 +110,7 @@ class MakeAGNCountRate(BaseMemmapParallel):
                 n_3D = L.integrateN(self.z_center[i], Lmin = self.L_min, Lmax = self.L_max, nL = self.nL)
                 N_2D = n_3D * V / Area
                 norm = 1 / A_perp / kev2ergs
+                Normfactor = I.evaluate(self.z_center[i]) * norm
                 
 
                 #If we have too few objects per pixel, then use a standard poisson-sampling technique
@@ -111,33 +120,42 @@ class MakeAGNCountRate(BaseMemmapParallel):
                     
                     if np.sum(Nobs) == 0: continue
 
-                    hpix = np.repeat(np.arange(Nobs.size), Nobs)
-                    Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
+                    # hpix = np.repeat(np.arange(Nobs.size), Nobs)
+                    # Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
 
-                    rhoL = rhoL + np.bincount(hpix, weights = Lrvs, minlength = Nagn.size) * I.evaluate(self.z_center[i]) * norm
+                    inds_array = np.array_split(np.arange(Nobs.size), 20)
+                    for inds in inds_array:
+                        hpix = np.repeat(inds, Nobs[inds])
+                        Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
+                        Lrvs = np.atleast_1d(Lrvs)
+
+                        if self.use_abundance_match:
+                            #Abundance match so higher luminosity appears in higher density regions
+                            pass
+                        
+                        rhoL += np.bincount(hpix, weights = Lrvs, minlength = Nobs.size) * Normfactor
 
                     del hpix, Lrvs, Nobs; gc.collect()
 
                 
-                #Let's use a moment-expansion method to handle the uncertainties
                 else:
                     
                     Lmean = L.integrateL(self.z_center[i], self.L_min, self.L_max, self.nL)
                     Lvar  = L.integrateL2(self.z_center[i], self.L_min, self.L_max, self.nL)
-                    n_eff = n_3D * Lmean**2 / Lvar
+                    n_eff = Lmean**2 / Lvar
                     n_eff = n_eff * V / Area
                     Nagn  = n_eff * (1 + self.b_AGN * d[i])
                     rhoP  = Lmean * rng_a.poisson(np.clip(Nagn, 0, None)) / n_eff
 
-                    rhoL  = rhoL + rhoP * I.evaluate(self.z_center[i]) * norm 
+                    rhoL += rhoP * Normfactor
 
             assert not isinstance(rhoL, float), "Somehow we generated zero AGN"
 
             #Comoving to physical density. Keep 1 factor as comoving since we'll integrate over dchi
             #Convert from 1/Mpc^3 to 1/cm^2/Mpc. We keep the last 1/Mpc cause we'll integrate along the LoS.
-            rhoL = rhoL * 1/(4*np.pi) * 1/Mpc2cm**2 * (1 + self.z_center[i])**2
+            rhoL *= 1/(4*np.pi) * 1/Mpc2cm**2 * (1 + self.z_center[i])**2
 
-            return i, rhoL
+            return i
 
 
         with joblib.parallel_backend("loky"):            
@@ -146,7 +164,14 @@ class MakeAGNCountRate(BaseMemmapParallel):
             outputs = self.JoblibParallel(jobs)
             AGN     = 0
 
-            for o in outputs: AGN += o[1]
+            assert len(outputs) == shape[0], "Number of outputs doesn't match number of shells"
+
+            for o in outputs:
+                rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_agnshell{o}.npy'
+                file  = np.load(rpath, mmap_mode = 'r')
+                AGN += file
+
+                os.remove(rpath)
             
             del outputs; gc.collect()
 
@@ -195,6 +220,18 @@ class BaseA15LuminosityFunction:
     
     def integrateL2(self, z, Lmin = 1e30, Lmax = 1e60, nL = 100):
         return self._integrate(z, 2, Lmin, Lmax, nL)
+    
+    def _determine_Lmin(self, z, convergence = 1e-3, Lmin = 1e30, Lmax = 1e60):
+
+        Lin  = np.geomspace(Lmin, Lmax, 300)
+        Lsum = np.array([self.integrateL(z, L, Lmax) for L in Lin])
+        res  = 1 - Lsum / Lsum[0] #The first entry should be the most complete integral
+
+        msk     = np.diff(res, prepend = -1) != 0
+        Lchoice = np.interp(convergence, res[msk], Lin[msk])
+
+        return Lchoice
+
 
     def sample(self, z, Nsample, rng, Lmin, Lmax, nL = 1000):
 
