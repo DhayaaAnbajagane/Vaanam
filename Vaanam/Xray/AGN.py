@@ -39,8 +39,6 @@ class MakeAGNCountRate(BaseMemmapParallel):
         self.comoving_edges = comoving_edges
         self.delta_chi      = comoving_edges[1:] - comoving_edges[:-1]
         self.z_center       = z_center
-        self.AGN_prefactor  = RhoEmission.evaluate(z_center) * self.delta_chi
-
 
         #At what number counts per pixel do we swap to a field-based method
         #instead of a catalog-based one
@@ -63,10 +61,11 @@ class MakeAGNCountRate(BaseMemmapParallel):
         path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
         np.save(path, density_shells); del density_shells; gc.collect()
 
+        AGN_prefactor = self.RhoEmission.evaluate(self.z_center) * self.delta_chi
         A = 0
         d = np.load(path, mmap_mode = 'r')
         for i in range(shape[0]):
-            A += 1/(4*np.pi) * self.AGN_prefactor[i]*(1 + self.b_AGN*d[i]) #AGN factor already contains the comoving dchi term
+            A += 1/(4*np.pi) * AGN_prefactor[i]*(1 + self.b_AGN*d[i]) #AGN factor already contains the comoving dchi term
 
         #Cleanup tmpfile after use is done
         os.remove(path)
@@ -86,88 +85,91 @@ class MakeAGNCountRate(BaseMemmapParallel):
 
         SAVEINT = np.random.randint(2**60)
 
-        def single_run(i):
+        def single_run(i_array):
 
             d     = np.load(path, mmap_mode = 'r')
-            rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_agnshell{i}.npy'
-            np.save(rpath, np.zeros(d.shape[1], dtype = float))
+
+            i_beg = np.min(i_array)
+            i_end = np.max(i_array)
+
+            rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_agnhell_{i_beg}_{i_end}.npy'
+            np.save(rpath, np.zeros([len(self.out_freqs), d.shape[1]], dtype = float))
             rhoL  = np.load(rpath, mmap_mode = 'r+')
 
-            rng_a = np.random.default_rng(seed = seeds_a[i])
-            rng_b = np.random.default_rng(seed = seeds_b[i])
+            for i in i_array:
 
-            #Volume factors to use for different things
-            V           = 4*np.pi/3* (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3)
-            Area        = shape[1] #In units of pixel counts
+                rng_a = np.random.default_rng(seed = seeds_a[i])
+                rng_b = np.random.default_rng(seed = seeds_b[i])
 
-            #Now estimate the comoving area per pixel using a simple volume relation
-            #Because the observable below is naively the luminosity per pixel.
-            A_perp      = (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3) / (3*self.delta_chi[i]) * (4*np.pi / shape[1])
+                #Volume factors to use for different things
+                V           = 4*np.pi/3* (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3)
+                Area        = shape[1] #In units of pixel counts
                 
-            #Loop over all the different components.
-            for L, I in zip(self.RhoEmission.Luminosity, self.RhoEmission.InstrumentResponse):
+                #Comoving to physical density. Keep 1 factor as comoving since we'll integrate over dchi
+                #Convert from 1/Mpc^3 to 1/cm^2/Mpc. We keep the last 1/Mpc cause we'll integrate along the LoS.
+                #Note the LoS integration is somewhat implicit as it shows up in our conversion of 3D --> 2D n_density.
+                UnitFactor  = 1/(4*np.pi) * 1/Mpc2cm**2 * (1 + self.z_center[i])**2
 
-                n_3D = L.integrateN(self.z_center[i], Lmin = self.L_min, Lmax = self.L_max, nL = self.nL)
-                N_2D = n_3D * V / Area
-                norm = 1 / A_perp / kev2ergs
-                Normfactor = I.evaluate(self.z_center[i]) * norm
-                
-
-                #If we have too few objects per pixel, then use a standard poisson-sampling technique
-                if N_2D < self.method_swap_threshold:
-                    Nagn = N_2D * (1 + self.b_AGN * d[i])
-                    Nobs = rng_a.poisson(np.clip(Nagn, 0, None)) #Clipping so negative tails don't mess with expansion
+                #Now estimate the comoving area per pixel using a simple volume relation
+                #Because the observable below is naively the luminosity per pixel.
+                A_perp      = (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3) / (3*self.delta_chi[i]) * (4*np.pi / shape[1])
                     
-                    if np.sum(Nobs) == 0: continue
+                #Loop over all the different components.
+                for L, I in zip(self.RhoEmission.Luminosity, self.RhoEmission.InstrumentResponse):
 
-                    # hpix = np.repeat(np.arange(Nobs.size), Nobs)
-                    # Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
-
-                    inds_array = np.array_split(np.arange(Nobs.size), 20)
-                    for inds in inds_array:
-                        hpix = np.repeat(inds, Nobs[inds])
-                        Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
-                        Lrvs = np.atleast_1d(Lrvs)
-
-                        if self.use_abundance_match:
-                            #Abundance match so higher luminosity appears in higher density regions
-                            pass
+                    n_3D = L.integrateN(self.z_center[i], Lmin = self.L_min, Lmax = self.L_max, nL = self.nL)
+                    N_2D = n_3D * V / Area
+                    norm = 1 / A_perp / kev2ergs
+                    Normfactor = I.evaluate(self.z_center[i]) * norm
+                    
+                    #If we have too few objects per pixel, then use a standard poisson-sampling technique
+                    if N_2D < self.method_swap_threshold:
+                        Nagn = N_2D * (1 + self.b_AGN * d[i])
+                        Nobs = rng_a.poisson(np.clip(Nagn, 0, None)) #Clipping so negative tails don't mess with expansion
                         
-                        rhoL += np.bincount(hpix, weights = Lrvs, minlength = Nobs.size) * Normfactor
+                        if np.sum(Nobs) == 0: continue
 
-                    del hpix, Lrvs, Nobs; gc.collect()
+                        inds_array = np.array_split(np.arange(Nobs.size), 20)
+                        for inds in inds_array:
+                            hpix = np.repeat(inds, Nobs[inds])
+                            Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
+                            Lrvs = np.atleast_1d(Lrvs)
 
-                
-                else:
+                            if self.use_abundance_match:
+                                #Abundance match so higher luminosity appears in higher density regions
+                                pass
+                            
+                            rhoL += np.bincount(hpix, weights = Lrvs, minlength = Nobs.size) * Normfactor * UnitFactor
+
+                        del hpix, Lrvs, Nobs; gc.collect()
+
                     
-                    Lmean = L.integrateL(self.z_center[i], self.L_min, self.L_max, self.nL)
-                    Lvar  = L.integrateL2(self.z_center[i], self.L_min, self.L_max, self.nL)
-                    n_eff = Lmean**2 / Lvar
-                    n_eff = n_eff * V / Area
-                    Nagn  = n_eff * (1 + self.b_AGN * d[i])
-                    rhoP  = Lmean * rng_a.poisson(np.clip(Nagn, 0, None)) / n_eff
+                    else:
+                        
+                        Lmean = L.integrateL(self.z_center[i], self.L_min, self.L_max, self.nL)
+                        Lvar  = L.integrateL2(self.z_center[i], self.L_min, self.L_max, self.nL)
+                        n_eff = Lmean**2 / Lvar
+                        n_eff = n_eff * V / Area
+                        Nagn  = n_eff * (1 + self.b_AGN * d[i])
+                        rhoP  = Lmean * rng_a.poisson(np.clip(Nagn, 0, None)) / n_eff
 
-                    rhoL += rhoP * Normfactor
+                        rhoL += rhoP * Normfactor * UnitFactor
 
-            assert not isinstance(rhoL, float), "Somehow we generated zero AGN"
-
-            #Comoving to physical density. Keep 1 factor as comoving since we'll integrate over dchi
-            #Convert from 1/Mpc^3 to 1/cm^2/Mpc. We keep the last 1/Mpc cause we'll integrate along the LoS.
-            rhoL *= 1/(4*np.pi) * 1/Mpc2cm**2 * (1 + self.z_center[i])**2
-
-            return i
+            return i_array
 
 
-        with joblib.parallel_backend("loky"):            
-            jobs    = [joblib.delayed(single_run)(i) for i in np.arange(shape[0])]
+        with joblib.parallel_backend("loky"):
+            inds    = np.array_split(np.arange(shape[0]), self.n_jobs)
+            jobs    = [joblib.delayed(single_run)(i) for i in inds]
 
             outputs = self.JoblibParallel(jobs)
             AGN     = 0
 
-            assert len(outputs) == shape[0], "Number of outputs doesn't match number of shells"
+            assert np.concatenate(outputs).size == shape[0], "Number of outputs doesn't match number of shells"
 
             for o in outputs:
-                rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_agnshell{o}.npy'
+                b, e  = np.min(o), np.max(o)
+                rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_agnshell_{b}_{e}.npy'
                 file  = np.load(rpath, mmap_mode = 'r')
                 AGN += file
 
