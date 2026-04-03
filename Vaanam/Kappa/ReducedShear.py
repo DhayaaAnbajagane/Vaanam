@@ -35,7 +35,7 @@ class MakeReducedShearShells(BaseMemmapParallel):
             
             #Always use Emode = kappa, and Bmode = 0
             k      = np.load(path, mmap_mode = 'r')[i]
-            g1, g2 = kappa_to_shear(k, np.zeros_like(k, dtype = np.float64))
+            g1, g2 = kappa_to_shear(k, np.zeros_like(k, dtype = float))
             
             #First piece is the (linear order) magnification term and the second piece is
             #the fully non-linear reduced shear effect.
@@ -57,7 +57,7 @@ class MakeReducedShearShells(BaseMemmapParallel):
             jobs    = [joblib.delayed(add_RS)(i) for i in np.arange(shape[0])]  
             outputs = self.JoblibParallel(jobs)
             
-            kappa   = np.zeros(shape, dtype = np.float64)
+            kappa   = np.zeros(shape, dtype = float)
             for o in outputs: 
                 rpath    = self.tmp_path + f'/tmp_shells_{SAVEINT}_RSshell_{o}.npy'
                 kappa[o] = np.load(rpath, mmap_mode = 'r')
