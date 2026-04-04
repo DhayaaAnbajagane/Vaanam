@@ -90,9 +90,11 @@ class MakeKappaBinsSC(MakeTomographicBins):
             del g1, g2, d; gc.collect()
 
 
-        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap_mode = 'r+')
-        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap_mode = 'r+')
-        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap_mode = 'r+')
+        #Don't mmap these, because we need to use them as actual outputs now.
+        #Memory should be fine since it's just N_tomobin ~ 5 arrays, not N_shells ~ 100 
+        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy')
+        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy')
+        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy')
 
         g1 /= d
         g2 /= d
