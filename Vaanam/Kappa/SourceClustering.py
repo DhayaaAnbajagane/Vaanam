@@ -90,9 +90,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
             del g1, g2, d; gc.collect()
 
 
-        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap_mode = 'r')
-        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap_mode = 'r')
-        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap_mode = 'r')
+        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap_mode = 'r+')
+        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap_mode = 'r+')
+        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap_mode = 'r+')
 
         g1 /= d
         g2 /= d
