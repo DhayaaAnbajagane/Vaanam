@@ -89,6 +89,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
 
             del g1, g2, d; gc.collect()
 
+        #Now cleanup the density shells and the shear shells
+        os.remove(dpath)
+        os.remove(kpath)
 
         #Don't mmap these, because we need to use them as actual outputs now.
         #Memory should be fine since it's just N_tomobin ~ 5 arrays, not N_shells ~ 100 
@@ -105,10 +108,7 @@ class MakeKappaBinsSC(MakeTomographicBins):
             self.n_jobs = np.min([len(self.n_of_z), self.n_jobs]) #Rewrite n_jobs for this step
             k = np.array(self.JoblibParallel([joblib.delayed(convert_g2k)(i) for i in range(len(self.n_of_z))]))
 
-        #Now cleanup the density shells and the shear shells
-        os.remove(dpath)
-        os.remove(kpath)
-
+        #Clean up the remaining intermediate outputs
         os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy')
         os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy')
         os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy')
