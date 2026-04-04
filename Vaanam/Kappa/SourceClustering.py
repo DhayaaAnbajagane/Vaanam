@@ -59,12 +59,8 @@ class MakeKappaBinsSC(MakeTomographicBins):
 
         inds_array = np.array_split(np.arange(shape[0]), np.arange(0, shape[0], self.n_jobs)[1:])
         
-        print(inds_array)
-        print(os.listdir(self.tmp_path))
-        
         for inds in inds_array:
             
-            print(inds)
             #First convert some kappas to g1, g2 on disk
             with joblib.parallel_backend("loky"):
                 self.JoblibParallel([joblib.delayed(convert_kappa)(i) for i in inds])
@@ -83,7 +79,6 @@ class MakeKappaBinsSC(MakeTomographicBins):
                 for i in range(oshape[0]):
                     weights = self.n_of_z[i]
                 
-                    
                     w_i    = weights[k_i] * (1 + self.bias[i] * density_shells[k_i])
                     g1[i] += gamma12[0] * w_i
                     g2[i] += gamma12[1] * w_i
@@ -95,9 +90,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
             del g1, g2, d; gc.collect()
 
 
-        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell_{k_i}.npy', mmap_mode = 'r')
-        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell_{k_i}.npy', mmap_mode = 'r')
-        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell_{k_i}.npy', mmap_mode = 'r')
+        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap_mode = 'r')
+        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap_mode = 'r')
+        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap_mode = 'r')
 
         g1 /= d
         g2 /= d
@@ -108,9 +103,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
         os.remove(dpath)
         os.remove(kpath)
 
-        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell_{k_i}.npy')
-        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell_{k_i}.npy')
-        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell_{k_i}.npy')
+        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy')
+        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy')
+        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy')
 
         return k, d
     
