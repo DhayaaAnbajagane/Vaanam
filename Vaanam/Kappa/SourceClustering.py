@@ -97,8 +97,12 @@ class MakeKappaBinsSC(MakeTomographicBins):
         g1 /= d
         g2 /= d
 
-        k = shear_to_kappa(g1, g2)[0] #Only keep Emode.
-        
+        #convert g1, g2 back to kappa in parallel
+        def convert_g2k(i): return shear_to_kappa(g1[i], g2[i])[0]
+        with joblib.parallel_backend("loky"):
+            self.n_jobs = np.min([len(self.n_of_z), self.n_jobs]) #Rewrite n_jobs for this step
+            k = np.array(self.JoblibParallel([joblib.delayed(convert_g2k)(i) for i in range(len(self.n_of_z))]))
+
         #Now cleanup the density shells and the shear shells
         os.remove(dpath)
         os.remove(kpath)
