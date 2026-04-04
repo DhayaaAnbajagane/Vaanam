@@ -57,7 +57,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
         np.save(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', np.zeros(oshape, dtype = float))
         np.save(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', np.zeros(oshape, dtype = float))
 
-        inds_array = np.array_split(np.arange(shape[0]), np.arange(0, shape[0], self.n_jobs)[1:])
+
+        density_shells = np.load(dpath, mmap_mode = 'r')
+        inds_array     = np.array_split(np.arange(shape[0]), np.arange(0, shape[0], self.n_jobs)[1:])
         
         for inds in inds_array:
             
@@ -68,9 +70,6 @@ class MakeKappaBinsSC(MakeTomographicBins):
             g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap_mode = 'r+')
             g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap_mode = 'r+')
             d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap_mode = 'r+')
-
-                
-            density_shells = np.load(dpath, mmap_mode = 'r')
 
             for k_i in inds:
                 gpath   = self.tmp_path + f'/tmp_shells_{SAVEINT}_gammashell_{k_i}.npy'
