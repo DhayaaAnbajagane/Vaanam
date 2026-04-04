@@ -12,6 +12,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
         self.bias = source_galaxy_bias #Either single number used for all shells, or a redshift-dependent number
         
         super().__init__(n_of_z, z_in_center, z_out_edges, NSIDE, n_jobs, tmp_path, max_nbytes, verbose)
+
+        #Base class defaults to n_jobs = n_bins, but we neeed more for this task.
+        self.n_jobs = n_jobs if n_jobs > 0 else os.cpu_count()
     
 
     def process(self, kappa_shells, density_shells):
@@ -56,10 +59,12 @@ class MakeKappaBinsSC(MakeTomographicBins):
 
         inds_array = np.array_split(np.arange(shape[0]), np.arange(0, shape[0], self.n_jobs)[1:])
         
-        os.listdir(self.tmp_path)
+        print(inds_array)
+        print(os.listdir(self.tmp_path))
         
         for inds in inds_array:
-
+            
+            print(inds)
             #First convert some kappas to g1, g2 on disk
             with joblib.parallel_backend("loky"):
                 self.JoblibParallel([joblib.delayed(convert_kappa)(i) for i in inds])
