@@ -54,8 +54,8 @@ class MakeKappaBinsSC(MakeTomographicBins):
         np.save(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', np.zeros(oshape, dtype = float))
         np.save(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', np.zeros(oshape, dtype = float))
 
-        inds_array = np.array_split(np.arange(shape[1]), np.arange(0, shape[1], self.n_jobs)[1:])
-
+        inds_array = np.array_split(np.arange(shape[0]), np.arange(0, shape[0], self.n_jobs)[1:])
+        
         for inds in inds_array:
 
             #First convert some kappas to g1, g2 on disk
