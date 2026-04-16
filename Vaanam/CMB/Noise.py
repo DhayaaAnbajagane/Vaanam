@@ -106,7 +106,13 @@ class NoiseASO(NoiseComponent):
 
     bands = np.array([27, 39, 93, 145, 225, 280]) * 1e9
     Ninst = np.array([39.0, 20.0, 3.5, 3.8, 9.1, 22.0])
-    Natm  = np.array([100, 39, 230, 1500, 17e3, 31e3]) * (4*np.pi*0.4)/(5*365.25*24*3600 * 0.2 * 0.85) #from https://arxiv.org/pdf/1808.07445
+
+    #Following https://arxiv.org/abs/2503.00636 (Appendix A)
+    #Alongside values from https://arxiv.org/pdf/1808.07445
+    #like used for SO.
+    T1    = (3*365.25*24*3600 * 0.2 * 0.85)
+    T2    = (6*365.25*24*3600 * 0.2 * 0.85) * np.array([1, 1, 2, 2, 2, 2]) #Account for increased detector count in 2nd phase
+    Natm  = np.array([100, 39, 230, 1500, 17e3, 31e3]) * (4*np.pi*0.4)/(T1 + T2)
     Natm  = Natm / np.radians(1/60)**2 #Convert from radians back to arcmin. Needed internally in pipeline
     Natm  = np.sqrt(Natm) #in muK.arcmin
     aknee = np.ones_like(Natm) * 3.5
