@@ -109,6 +109,10 @@ class BeamSO(ChromaticGaussianBeam):
     bands = np.array([30,  40,  90,  150, 220, 270]) * 1e9
     scale = np.array([7.4, 5.1, 2.2, 1.4, 1.0, 0.9]) #in arcmin
 
+class BeamASO(ChromaticGaussianBeam):
+    bands = np.array([27,  39,  93,  145, 225, 280]) * 1e9
+    scale = np.array([7.4, 5.1, 2.2, 1.4, 1.0, 0.9]) #in arcmin
+
 class BeamS4Wide(ChromaticGaussianBeam):
     bands = np.array([30,  40,  90,  150, 220, 270]) * 1e9
     scale = np.array([7.3, 5.5, 2.3, 1.5, 1.0, 0.8]) #in arcmin

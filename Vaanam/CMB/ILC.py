@@ -74,6 +74,16 @@ class MinVarILC(BaseILC):
     def gen_Nell(self, target_SED):
 
         C = self.gen_covariance()
+        w = self.gen_weights(target_SED)
+
+        Nell = np.einsum("il, ijl, jl -> l", w, C, w)
+        
+        return Nell
+    
+
+    def _fast_gen_Nell(self, target_SED):
+
+        C = self.gen_covariance()
         a = target_SED.eval(self.freq)
 
         #Transpose just to do inv on all lmax arrays at once
@@ -83,6 +93,8 @@ class MinVarILC(BaseILC):
         Nell  = 1/np.where(denom != 0, denom, np.inf)
 
         return Nell
+
+    
     
 
 class MVtSZMaker(MinVarILC):
@@ -94,3 +106,4 @@ class MVtSZMaker(MinVarILC):
     #Need to put CMB in microkelvin, so times 1e6
     def gen_weights(self, *args, **kwargs): return super().gen_weights(tSZ() * Tcmb * 1e6)
     def gen_Nell(self, *args, **kwargs):    return super().gen_Nell(tSZ() * Tcmb * 1e6)
+    

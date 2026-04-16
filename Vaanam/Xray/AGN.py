@@ -7,7 +7,7 @@ import joblib, os, gc
 from tqdm import tqdm
 
 from .Bandpass import EnergyBandPass
-from ..utils import MakeTomographicBins, BaseMemmapParallel
+from ..utils import MakeTomographicBins, BaseMemmapParallel, poisson_sample_fast, keyed_uniform
 
 Mpc2cm   = 3.085677581491367e+22 * 1e2
 kev2ergs = 1.60218e-9
@@ -98,9 +98,11 @@ class MakeAGNCountRate(BaseMemmapParallel):
 
             for i in i_array:
 
+                #Generate two seeds for each shell. First is for poisson sampling
+                #the field, and second is for poisson sampling the Luminosity
                 rng_a = np.random.default_rng(seed = seeds_a[i])
                 rng_b = np.random.default_rng(seed = seeds_b[i])
-
+                
                 #Volume factors to use for different things
                 V           = 4*np.pi/3* (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3)
                 Area        = shape[1] #In units of pixel counts
@@ -114,25 +116,42 @@ class MakeAGNCountRate(BaseMemmapParallel):
                 #Because the observable below is naively the luminosity per pixel.
                 A_perp      = (self.comoving_edges[i+1]**3 - self.comoving_edges[i]**3) / (3*self.delta_chi[i]) * (4*np.pi / shape[1])
                     
+                #Generate one seed per Luminosity Source Sample since we can have multiple
+                seed_Lsamp  = rng_b.integers(0, 2**60, len(self.RhoEmission.Luminosity),)
+
                 #Loop over all the different components.
-                for L, I in zip(self.RhoEmission.Luminosity, self.RhoEmission.InstrumentResponse):
+                for L, I, seed_Li in zip(self.RhoEmission.Luminosity, self.RhoEmission.InstrumentResponse, seed_Lsamp):
 
                     n_3D = L.integrateN(self.z_center[i], Lmin = self.L_min, Lmax = self.L_max, nL = self.nL)
                     N_2D = n_3D * V / Area
                     norm = 1 / A_perp / kev2ergs
                     Normfactor = I.evaluate(self.z_center[i]) * norm
                     
+                    #For each luminosity sample, generate a seed per index.
+                    #We HAVE to do this to ensure noise is highly correlated across realizations.
+                    #To be memory efficient, we generate the seed once at a time.
+                    Lrng = np.random.default_rng(seed = seed_Li)
+
                     #If we have too few objects per pixel, then use a standard poisson-sampling technique
                     if N_2D < self.method_swap_threshold:
                         Nagn = N_2D * (1 + self.b_AGN * d[i])
-                        Nobs = rng_a.poisson(np.clip(Nagn, 0, None)) #Clipping so negative tails don't mess with expansion
+                        uobs = rng_a.uniform(0, 1, size = Nagn.size)
+                        Nobs = poisson_sample_fast(uobs, Nagn)
+
+                        del uobs, Nagn
                         
                         if np.sum(Nobs) == 0: continue
 
                         inds_array = np.array_split(np.arange(Nobs.size), 20)
-                        for inds in inds_array:
-                            hpix = np.repeat(inds, Nobs[inds])
-                            Lrvs = L.sample(self.z_center[i], hpix.size, rng_b, self.L_min, self.L_max, self.nL)
+                        seed_array = Lrng.integers(0, 2**60, len(inds_array))
+
+                        for inds, seed_inds in zip(inds_array, seed_array):
+                            nher = Nobs[inds]
+                            hpix = np.repeat(inds, nher)
+                            offs = np.repeat(np.arange(nher.size), nher)
+                            offs = np.arange(nher.sum()) - np.repeat(np.cumsum(nher) - nher, nher)
+                            rvs  = keyed_uniform(seed_inds, hpix, offs)
+                            Lrvs = L.rvs2Luminosity(self.z_center[i], hpix.size, rvs, self.L_min, self.L_max, self.nL)
                             Lrvs = np.atleast_1d(Lrvs)
 
                             if self.use_abundance_match:
@@ -146,13 +165,17 @@ class MakeAGNCountRate(BaseMemmapParallel):
                     
                     else:
                         
-                        Lmean = L.integrateL(self.z_center[i], self.L_min, self.L_max, self.nL)
+                        Lmean = L.integrateL(self.z_center[i],  self.L_min, self.L_max, self.nL)
                         Lvar  = L.integrateL2(self.z_center[i], self.L_min, self.L_max, self.nL)
                         n_eff = Lmean**2 / Lvar
                         n_eff = n_eff * V / Area
                         Nagn  = n_eff * (1 + self.b_AGN * d[i])
-                        rhoP  = Lmean * rng_a.poisson(np.clip(Nagn, 0, None)) / n_eff
+                        uobs  = rng_a.uniform(0, 1, size = Nagn.size)
+                        Nobs  = poisson_sample_fast(uobs, Nagn)
 
+                        del uobs, Nagn
+
+                        rhoP  = Lmean * Nobs / n_eff
                         rhoL += rhoP * Normfactor * UnitFactor
 
             return i_array
@@ -189,7 +212,9 @@ class BaseA15LuminosityFunction:
     model_band = [2.0, 10.0] #in keV
     
     def __init__(self):
-        pass
+        
+        #A cache for storing CDFs for sampling
+        self.sampling_cache = {}
     
     def evaluate(self, Lx, z):
 
@@ -237,20 +262,36 @@ class BaseA15LuminosityFunction:
 
     def sample(self, z, Nsample, rng, Lmin, Lmax, nL = 1000):
 
-        L          = np.geomspace(Lmin, Lmax, nL)
-        log10L     = np.log10(L)
-        dn_dlog10L = self.evaluate(L, z)
-
-        #Subtract off so the first cumulative probability is 0
-        cumulative = (np.cumsum(dn_dlog10L) - dn_dlog10L[0]) / np.sum(dn_dlog10L[1:])
-        
-        #And need a mask to make sure we don't get non-bijective functions when
-        #inverting the relationship.
-        safemsk    = np.diff(cumulative, prepend = -1) != 0
-
-        log10L_rvs = interpolate.PchipInterpolator(cumulative[safemsk], log10L[safemsk], extrapolate = False)(rng.uniform(0, 1, size = Nsample))
+        log10L_rvs = self._cached_interpolate(z, Lmin, Lmax, nL)(rng.uniform(0, 1, size = Nsample))
 
         return np.power(10, log10L_rvs) 
+    
+    def rvs2Luminosity(self, z, Nsample, rvs, Lmin, Lmax, nL = 1000):
+
+        log10L_rvs = self._cached_interpolate(z, Lmin, Lmax, nL)(rvs)
+
+        return np.power(10, log10L_rvs) 
+    
+    
+    def _cached_interpolate(self, z, Lmin, Lmax, nL = 1000):
+
+        hashkey = (z, Lmin, Lmax, nL)
+
+        if hashkey not in self.sampling_cache.keys():
+            L          = np.geomspace(Lmin, Lmax, nL)
+            log10L     = np.log10(L)
+            dn_dlog10L = self.evaluate(L, z)
+
+            #Subtract off so the first cumulative probability is 0
+            cumulative = (np.cumsum(dn_dlog10L) - dn_dlog10L[0]) / np.sum(dn_dlog10L[1:])
+            
+            #And need a mask to make sure we don't get non-bijective functions when
+            #inverting the relationship.
+            safemsk    = np.diff(cumulative, prepend = -1) != 0
+
+            self.sampling_cache[hashkey] = interpolate.PchipInterpolator(cumulative[safemsk], log10L[safemsk], extrapolate = False)
+
+        return self.sampling_cache[hashkey]
     
     
     def Lstar(self, z): pass
