@@ -48,7 +48,7 @@ class BaseILC:
 
         Maps  = [hp.almxfl(m, w) for m, w in zip(Maps, wgts)] #Step 2: Add ell-dep, freq-dep weights to maps
         Maps  = np.sum(Maps, axis = 0) #Step 3: sum alms together (equivalent to summing real-space maps together)
-        Maps  = hp.alm2map(Maps, NSIDE, lmax = self.lmax, verbose = False) #Step 4: Convert to real-space
+        Maps  = hp.alm2map(Maps, NSIDE, lmax = self.lmax) #Step 4: Convert to real-space
 
         return Maps #This is just a single map :P
 
