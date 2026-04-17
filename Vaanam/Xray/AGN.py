@@ -19,7 +19,7 @@ class MakeAGNCountRate(BaseMemmapParallel):
 
     def __init__(self, RhoEmission, OmegaM, h, w0, z_bin_edges, b_AGN = 1, 
                  seed = None, L_min = 1e37, L_max = 1e50, nL = 100, method_swap_threshold = 30,
-                 use_abundance_match = False,
+                 mask_threshold = np.inf, use_abundance_match = False,
                  n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
@@ -27,6 +27,7 @@ class MakeAGNCountRate(BaseMemmapParallel):
         self.b_AGN          = b_AGN
         self.RhoEmission    = RhoEmission
         self.seed           = seed
+        self.mask_threshold = mask_threshold
 
         z = np.linspace(min(self.z_bin_edges), max(self.z_bin_edges), 10_000)
         d = self.cosmo_fiducial.comoving_distance(z).value
@@ -36,9 +37,10 @@ class MakeAGNCountRate(BaseMemmapParallel):
         comoving_center = (comoving_edges[1:] + comoving_edges[:-1])/2
         z_center        = reverse_interp(comoving_center) #Get redshift at the central radius of each radial shell
 
-        self.comoving_edges = comoving_edges
-        self.delta_chi      = comoving_edges[1:] - comoving_edges[:-1]
-        self.z_center       = z_center
+        self.comoving_edges  = comoving_edges
+        self.comoving_center = comoving_center
+        self.delta_chi       = comoving_edges[1:] - comoving_edges[:-1]
+        self.z_center        = z_center
 
         #At what number counts per pixel do we swap to a field-based method
         #instead of a catalog-based one
@@ -132,6 +134,10 @@ class MakeAGNCountRate(BaseMemmapParallel):
                     #To be memory efficient, we generate the seed once at a time.
                     Lrng = np.random.default_rng(seed = seed_Li)
 
+
+                    L2P  = (I.evaluate(self.z_center[i]) / kev2ergs /
+                            (4 * np.pi * (Mpc2cm * self.comoving_center[i] * (1 + self.z_center[i]))**2))
+                            
                     #If we have too few objects per pixel, then use a standard poisson-sampling technique
                     if N_2D < self.method_swap_threshold:
                         Nagn = N_2D * (1 + self.b_AGN * d[i])
@@ -152,13 +158,17 @@ class MakeAGNCountRate(BaseMemmapParallel):
                             offs = np.arange(nher.sum()) - np.repeat(np.cumsum(nher) - nher, nher)
                             rvs  = keyed_uniform(seed_inds, hpix, offs)
                             Lrvs = L.rvs2Luminosity(self.z_center[i], hpix.size, rvs, self.L_min, self.L_max, self.nL)
-                            Lrvs = np.atleast_1d(Lrvs)
+                            
+                            #Convert Luminosity to photon count rate
+                            #and then mask objects above a limit
+                            Prvs = np.atleast_1d(Lrvs) * L2P
+                            msk  = Prvs < self.mask_threshold
 
                             if self.use_abundance_match:
                                 #Abundance match so higher luminosity appears in higher density regions
                                 pass
                             
-                            rhoL += np.bincount(hpix, weights = Lrvs, minlength = Nobs.size) * Normfactor * UnitFactor
+                            rhoL += np.bincount(hpix[msk], weights = Lrvs[msk], minlength = Nobs.size) * Normfactor * UnitFactor
 
                         del hpix, Lrvs, Nobs; gc.collect()
 

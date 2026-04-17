@@ -12,7 +12,7 @@ flux2mJy = 1.0502650402891524e-19 * 1e3
 class MakeRadioLuminosity(BaseMemmapParallel):
 
     def __init__(self, RadioFuncs, out_frequencies, OmegaM, h, w0, z_bin_edges, 
-                 mask_threshold = 0, mask_freq_ind = 0, seed = None, method_swap_threshold = 50, 
+                 mask_threshold = np.inf, mask_freq_ind = 0, seed = None, method_swap_threshold = 50, 
                  use_abundance_match = False, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
@@ -117,9 +117,6 @@ class MakeRadioLuminosity(BaseMemmapParallel):
                             Lrvs       = Lrvs[mask]
                             hpix       = hpix[mask]
 
-                            # print(self.z_center[i], self.mask_threshold, Lthresh)
-                            # print(f"Removed f = {np.average(mask)}, N = {mask.sum()}")
-                            
                             if self.use_abundance_match:
                                 #Abundance match so higher luminosity appears in higher density regions
                                 pass
