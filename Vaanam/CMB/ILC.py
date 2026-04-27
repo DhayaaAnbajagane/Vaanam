@@ -61,7 +61,7 @@ class MinVarILC(BaseILC):
         a = target_SED.eval(self.freq)
 
         #Transpose just to do inv on all lmax arrays at once
-        C_inv = np.array([linalg.pinv(c) for c in C.T]).T
+        C_inv = np.array([self._safe_pinv(c) for c in C.T]).T
 
         num   = np.einsum("ijl, j -> il", C_inv, a)
         denom = np.einsum("i, ijl, j -> l", a, C_inv, a)
@@ -87,12 +87,36 @@ class MinVarILC(BaseILC):
         a = target_SED.eval(self.freq)
 
         #Transpose just to do inv on all lmax arrays at once
-        C_inv = np.array([linalg.pinv(c) for c in C.T]).T
+        C_inv = np.array([self._safe_pinv(c) for c in C.T]).T
 
         denom = np.einsum("i, ijl, j -> l", a, C_inv, a)
         Nell  = 1/np.where(denom != 0, denom, np.inf)
 
         return Nell
+
+    
+    def _safe_pinv(self, Cell):
+        """
+        Return C^{-1} using diagonal normalization:
+
+            C = D R D
+            C^{-1} = D^{-1} R^{-1} D^{-1}
+        """
+
+        if np.all(Cell) == 0:
+            return Cell
+
+        diag = np.diag(Cell)
+
+        if not np.all(diag > 0): raise ValueError("Provided Cell has negative or zero diagonals. Not a physical matrix.")
+
+        Dinv = 1.0 / np.sqrt(diag)
+
+        R     = Cell * Dinv[:, None] * Dinv[None, :]
+        R_inv = linalg.pinv(R)
+        C_inv = Dinv[:, None] * R_inv * Dinv[None, :]
+
+        return C_inv
 
     
     
