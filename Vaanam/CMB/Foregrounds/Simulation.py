@@ -4,7 +4,7 @@ from astropy.cosmology import FlatwCDM
 from astropy import units as u
 import joblib, os, gc
 
-from ...utils import BaseMemmapParallel
+from ...utils import BaseMemmapParallel, poisson_sample_fast
 
 
 flux2mJy = 1.0502650402891524e-19 * 1e3
@@ -12,7 +12,7 @@ flux2mJy = 1.0502650402891524e-19 * 1e3
 class MakeRadioLuminosity(BaseMemmapParallel):
 
     def __init__(self, RadioFuncs, out_frequencies, OmegaM, h, w0, z_bin_edges, 
-                 mask_threshold = 0, mask_freq_ind = 0, seed = None, method_swap_threshold = 50, 
+                 mask_threshold = np.inf, mask_freq_ind = 0, seed = None, method_swap_threshold = 50, 
                  use_abundance_match = False, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
@@ -71,6 +71,8 @@ class MakeRadioLuminosity(BaseMemmapParallel):
             
             for i in i_array:
                 
+                #Generate two seeds for each shell. First is for poisson sampling
+                #the field, and second is for poisson sampling the Luminosity
                 rng_a = np.random.default_rng(seed = seeds_a[i])
                 rng_b = np.random.default_rng(seed = seeds_b[i])
 
@@ -80,13 +82,22 @@ class MakeRadioLuminosity(BaseMemmapParallel):
                 pixsr       = 4 * np.pi / shape[1] #sr per pixel
                 Normfactor  = 1/(4*np.pi * self.comoving_cen[i]**2 * (1 + self.z_center[i])) * flux2mJy / pixsr #Flux2mJy
 
+                    
+                #Generate one seed per Luminosity Source Sample since we can have multiple
+                seed_Lsamp  = rng_b.integers(0, 2**60, len(self.RadioFuncs),)
+
                 #Loop over all the different components.
-                for L in self.RadioFuncs:
+                for L, seed_Li in zip(self.RadioFuncs, seed_Lsamp):
 
                     n_3D = L.number_density(self.z_center[i])
                     N_2D = n_3D * V / Area
                     beff = np.clip(L.bias_effective(self.z_center[i]), 0, 2) #Don't let it go crazy....
                     
+                    #For each luminosity sample, generate a seed per healpixel.
+                    #We HAVE to do this to ensure noise is highly correlated across realizations.
+                    #To be memory efficient, we generate the seed once at a time.
+                    Lrng = np.random.default_rng(seed = seed_Li)
+
                     #If we have too few objects per pixel, then use a standard poisson-sampling technique
                     if N_2D < self.method_swap_threshold:
                         Nrad = N_2D * (1 + beff * d[i])
@@ -106,9 +117,6 @@ class MakeRadioLuminosity(BaseMemmapParallel):
                             Lrvs       = Lrvs[mask]
                             hpix       = hpix[mask]
 
-                            # print(self.z_center[i], self.mask_threshold, Lthresh)
-                            # print(f"Removed f = {np.average(mask)}, N = {mask.sum()}")
-                            
                             if self.use_abundance_match:
                                 #Abundance match so higher luminosity appears in higher density regions
                                 pass

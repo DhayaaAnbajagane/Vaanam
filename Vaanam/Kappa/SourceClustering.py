@@ -1,7 +1,7 @@
 from ..utils import MakeTomographicBins, kappa_to_shear, shear_to_kappa
 import numpy as np
 import joblib
-import gc
+import gc, os
 
 
 class MakeKappaBinsSC(MakeTomographicBins):
@@ -12,6 +12,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
         self.bias = source_galaxy_bias #Either single number used for all shells, or a redshift-dependent number
         
         super().__init__(n_of_z, z_in_center, z_out_edges, NSIDE, n_jobs, tmp_path, max_nbytes, verbose)
+
+        #Base class defaults to n_jobs = n_bins, but we neeed more for this task.
+        self.n_jobs = n_jobs if n_jobs > 0 else os.cpu_count()
     
 
     def process(self, kappa_shells, density_shells):
@@ -23,72 +26,91 @@ class MakeKappaBinsSC(MakeTomographicBins):
         elif isinstance(self.bias, (list, np.ndarray),):
             assert kappa_shells.shape[0] == len(self.bias), "The number of bins for n(z) is different from number of bias values"
 
+        
+        assert kappa_shells.shape == density_shells.shape, f"Density shape ({density_shells.shape}) not the same as Kappa shape ({kappa_shells.shape})"
+        
+        
+        shape = kappa_shells.shape
+        kpath = self.tmp_path + '/tmp_kshells_%d.npy' % np.random.randint(2**60)
+        np.save(kpath, kappa_shells); del kappa_shells; gc.collect()
 
-        #First convert kappa to gamma
-        #Source clustering needs to be applied to the shear field,
-        #not the convergence field.
-        gamma1 = np.zeros_like(kappa_shells, dtype = np.float64)
-        gamma2 = np.zeros_like(kappa_shells, dtype = np.float64)
+        dpath = self.tmp_path + '/tmp_dshells_%d.npy' % np.random.randint(2**60)
+        np.save(dpath, density_shells); del density_shells; gc.collect()
 
-        zero_Bmodes = np.zeros_like(kappa_shells[0], dtype = np.float64) #To use for kappa_Bmodes, which are always zero for noiseless array
+        SAVEINT = np.random.randint(2**60)
 
-
-        def convert_kappa(i, k):
+        #First convert kappa to gamma since source clustering needs 
+        #to be applied to the shear field, not the convergence field.
+        def convert_kappa(i):
             
-            g1, g2 = kappa_to_shear(k, zero_Bmodes)
+            k      = np.load(kpath, mmap_mode = 'r')[i]
+            g1, g2 = kappa_to_shear(k, np.zeros_like(k)); del k; gc.collect()
 
-            return i, g1, g2
+            rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_gammashell_{i}.npy'
+            np.save(rpath, np.vstack([g1, g2]))
+
+            return i
+
+        
+        oshape = (len(self.n_of_z), shape[1])
+        np.save(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', np.zeros(oshape, dtype = float))
+        np.save(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', np.zeros(oshape, dtype = float))
+        np.save(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', np.zeros(oshape, dtype = float))
 
 
-        #Run in parallel
+        density_shells = np.load(dpath, mmap_mode = 'r')
+        inds_array     = np.array_split(np.arange(shape[0]), np.arange(0, shape[0], self.n_jobs)[1:])
+        
+        for inds in inds_array:
+            
+            #First convert some kappas to g1, g2 on disk
+            with joblib.parallel_backend("loky"):
+                self.JoblibParallel([joblib.delayed(convert_kappa)(i) for i in inds])
+
+            g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy', mmap_mode = 'r+')
+            g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy', mmap_mode = 'r+')
+            d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy', mmap_mode = 'r+')
+
+            for k_i in inds:
+                gpath   = self.tmp_path + f'/tmp_shells_{SAVEINT}_gammashell_{k_i}.npy'
+                gamma12 = np.load(gpath, mmap_mode = 'r')           
+
+                for i in range(oshape[0]):
+                    weights = self.n_of_z[i]
+                
+                    w_i    = weights[k_i] * (1 + self.bias[i] * density_shells[k_i])
+                    g1[i] += gamma12[0] * w_i
+                    g2[i] += gamma12[1] * w_i
+                    d[i]  += w_i
+
+                del w_i, gamma12
+                os.remove(gpath)
+
+            del g1, g2, d; gc.collect()
+
+        #Now cleanup the density shells and the shear shells
+        os.remove(dpath)
+        os.remove(kpath)
+
+        #Don't mmap these, because we need to use them as actual outputs now.
+        #Memory should be fine since it's just N_tomobin ~ 5 arrays, not N_shells ~ 100 
+        g1 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy')
+        g2 = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy')
+        d  = np.load(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy')
+
+        g1 /= d
+        g2 /= d
+
+        #convert g1, g2 back to kappa in parallel
+        def convert_g2k(i): return shear_to_kappa(g1[i], g2[i])[0]
         with joblib.parallel_backend("loky"):
+            self.n_jobs = np.min([len(self.n_of_z), self.n_jobs]) #Rewrite n_jobs for this step
+            k = np.array(self.JoblibParallel([joblib.delayed(convert_g2k)(i) for i in range(len(self.n_of_z))]))
 
-            jobs    = [joblib.delayed(convert_kappa)(i, kappa_shells[i]) for i in np.arange(kappa_shells.shape[0])]  
-            outputs = self.JoblibParallel(jobs)
-            
-            #from tqdm import tqdm
-            #outputs = [convert_kappa(i, kappa_shells[i]) for i in tqdm(np.arange(kappa_shells.shape[0]))]
-            del kappa_shells; gc.collect()
-
-            for o in outputs:
-                gamma1[o[0], :] = o[1]
-                gamma2[o[0], :] = o[2]
-        
-
-            del outputs; gc.collect()
-
-        #Now assemble the shear fields into tomographic bins
-        def single_run(i):
-
-            g1, g2, d = 0., 0., 0.
-            weights = self.n_of_z[i]
-
-            for k_i in range(gamma1.shape[0]):           
-                w_i = weights[k_i] * (1 + self.bias[i] * density_shells[k_i])    
-                g1 += gamma1[k_i]  * w_i
-                g2 += gamma2[k_i]  * w_i
-                d  += w_i
-
-            g1 /= d
-            g2 /= d
-
-            k = shear_to_kappa(g1, g2)[0] #Only keep Emode.
-
-            return i, k, d
-
-        
-        with joblib.parallel_backend("loky"):
-            jobs    = [joblib.delayed(single_run)(i) for i in np.arange(len(self.n_of_z))]
-            outputs = self.JoblibParallel(jobs)
-        
-            shape   = gamma1.shape; del gamma1, gamma2, density_shells
-
-            k = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float64)
-            d = np.zeros([len(self.n_of_z), shape[1]], dtype = np.float64)
-            
-            for o in outputs:
-                k[o[0], :] = o[1]
-                d[o[0], :] = o[2]
+        #Clean up the remaining intermediate outputs
+        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma1shell.npy')
+        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_gamma2shell.npy')
+        os.remove(self.tmp_path + f'/tmp_shells_{SAVEINT}_SC_weightshell.npy')
 
         return k, d
 

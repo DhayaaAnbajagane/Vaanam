@@ -88,6 +88,12 @@ class ROSATResponseMatrix(BaseResponseMatrix):
         #Now build the matrix
         self.matrix = interpolate.RegularGridInterpolator((energ_ci, energ_co), rmf, 
                                                           fill_value = 0.0, bounds_error = False, method = 'linear')
+        
+
+class eROSITAResponseMatrix(ROSATResponseMatrix):
+    pass
+
+    #There is currently no need to modify the ROSAT methods to handle eROSITA.
 
 
 class EffectiveArea:

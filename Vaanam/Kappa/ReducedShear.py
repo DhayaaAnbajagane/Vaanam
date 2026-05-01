@@ -1,7 +1,7 @@
 from ..utils import BaseMemmapParallel, kappa_to_shear, shear_to_kappa
 import numpy as np
 import joblib
-import gc
+import gc, os
 
 class MakeReducedShearShells(BaseMemmapParallel):
 
@@ -25,35 +25,47 @@ class MakeReducedShearShells(BaseMemmapParallel):
         elif isinstance(self.q, (list, np.ndarray),):
             assert kappa_shells.shape[0] == len(self.q), "The number of shells is different from number of q values"
 
-        zero_Bmodes = np.zeros_like(kappa_shells[0], dtype = np.float64) #To use for kappa_Bmodes, which are always zero for noiseless array
-        kappa_RS    = np.zeros_like(kappa_shells,    dtype = np.float64) #Full array for reduced shear
+        shape = kappa_shells.shape
+        path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
+        np.save(path, kappa_shells); del kappa_shells; gc.collect()
 
+        SAVEINT = np.random.randint(2**60)
 
-        def add_RS(i, k):
+        def add_RS(i):
             
-            g1, g2 = kappa_to_shear(k, zero_Bmodes)
+            #Always use Emode = kappa, and Bmode = 0
+            k      = np.load(path, mmap_mode = 'r')[i]
+            g1, g2 = kappa_to_shear(k, np.zeros_like(k, dtype = float))
             
             #First piece is the (linear order) magnification term and the second piece is
-            #the fully non-linear reduced shehar effect.
+            #the fully non-linear reduced shear effect.
             g1 *= (1 + self.q[i] * k) / (1 - k)
             g2 *= (1 + self.q[i] * k) / (1 - k)
             
+
             kappa = shear_to_kappa(g1, g2)
 
-            return i, kappa[0]
+            rpath = self.tmp_path + f'/tmp_shells_{SAVEINT}_RSshell_{i}.npy'
+            np.save(rpath, kappa[0])
+            
+            return i
 
         
         #Run in parallel
         with joblib.parallel_backend("loky"):
 
-            jobs    = [joblib.delayed(add_RS)(i, kappa_shells[i]) for i in np.arange(kappa_shells.shape[0])]  
+            jobs    = [joblib.delayed(add_RS)(i) for i in np.arange(shape[0])]  
             outputs = self.JoblibParallel(jobs)
             
-            del kappa_shells; gc.collect()
-
-            for o in outputs: kappa_RS[o[0]] = o[1]        
+            kappa   = np.zeros(shape, dtype = float)
+            for o in outputs: 
+                rpath    = self.tmp_path + f'/tmp_shells_{SAVEINT}_RSshell_{o}.npy'
+                kappa[o] = np.load(rpath, mmap_mode = 'r')
+                os.remove(rpath)
 
             del outputs; gc.collect()
 
+        #Cleanup tmpfile after use is done
+        os.remove(path)
         
-        return kappa_RS
+        return kappa
