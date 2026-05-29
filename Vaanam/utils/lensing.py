@@ -2,7 +2,10 @@
 import numpy as np
 import healpy as hp
 
-__all__ = ['kappa_to_shear', 'shear_to_kappa']
+from astropy.cosmology import FlatLambdaCDM, FlatwCDM, units as cosmo_u
+from astropy import units as u
+
+__all__ = ['kappa_to_shear', 'shear_to_kappa', 'compute_rho_c1']
 
 def kappa_to_shear(kappaE, kappaB, lmax = None):
     """
@@ -59,3 +62,14 @@ def shear_to_kappa(gamma1, gamma2, lmax = None):
     B_map = hp.alm2map(almsB, nside = NSIDE, lmax = lmax, pol=False)
     
     return E_map, B_map
+
+
+def compute_rho_c1(OmegaM, h, w0 = -1):
+
+    cosmo_fiducial = FlatwCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
+    
+    c1     = 5e-14 * u.Mpc**3/(u.solMass * cosmo_u.littleh**2)
+    c1_cgs = (c1* (cosmo_u.littleh/h)**2).cgs
+    rho_c1 = (c1_cgs*cosmo_fiducial.critical_density(0)).value
+
+    return rho_c1

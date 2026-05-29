@@ -17,7 +17,7 @@ def integrated_weights(nz_input, z_in_center, z_out_edges):
     :return: new n(z)
     """
 
-    nz_input  = interpolate.interp1d(z_in_center, nz_input, kind = 'cubic', bounds_error = False, fill_value = 0.)
+    nz_input  = interpolate.interp1d(z_in_center, nz_input, kind = 'linear', bounds_error = False, fill_value = 0.)
     nz_output = nz_input(z_out_edges[1:]) * np.diff(z_out_edges)
     nz_output /= np.sum(nz_output)
 
@@ -62,6 +62,7 @@ class MakeTomographicBins(BaseMemmapParallel):
         '''
 
         n_jobs = n_jobs if n_jobs > 0 else joblib.externals.loky.cpu_count()
+        n_of_z = np.atleast_2d(n_of_z)
 
         super().__init__(n_jobs, tmp_path, max_nbytes,  verbose)
 
@@ -71,7 +72,10 @@ class MakeTomographicBins(BaseMemmapParallel):
         self.z_out_edges = z_out_edges
         self.n_jobs      = len(n_of_z) if len(n_of_z) < n_jobs else n_jobs #Don't want to run more processes than tomo bins
         self.n_of_z      = np.array([integrated_weights(self.n_of_z[i], z_in_center, z_out_edges) for i in range(len(self.n_of_z))]) #Integrated nz within our bin widths
-
+        
+        for n_i in range(self.n_of_z.shape[0]):
+            assert np.all(self.n_of_z[n_i] >= 0), f"The {n_i+1}th bin has some negative values"
+            assert np.sum(self.n_of_z[n_i]) != 0, f"The {n_i+1}th bin has only negative values"
 
     def process(self, shells):
 

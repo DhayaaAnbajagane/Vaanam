@@ -9,47 +9,14 @@ import joblib, os, gc
 
 from ..utils import MakeTomographicBins, BaseMemmapParallel
 
+__all__ = ['MakeKappaShells', 'MakeKappaBins', 'MakeMapFromCat']
+
+
 
 def kappa_prefactor(H0, om0, length_unit='Mpc'):
-    """
-    Gives prefactor (3 H_0^2 Om0)/2
-
-    :param H0: Hubble parameter with astropy units
-    :param om0: Omega matter
-    :param length_unit: for H0 (default Mpc)
-    :return: prefactor for lensing
-
-    """
-
     bit_with_units = H0.to(u.s ** -1)/const.c.to(str(length_unit + '/s'))
 
     return (3/2 * om0 * bit_with_units * bit_with_units).value
-
-
-def raytrace_integration(kappa_prefactor, density_shells, a_centre, comoving_edges):
-    """
-    This function evaluates the Born weak lensing integral
-
-    :param kappa_prefactor: defined as the output of the function kappa_prefactor
-    :param density_shells: an 2D array of overdensity healpix maps in radial shells
-    :param a_centre: scale factor at comoving centre of shells
-    :param comoving_edges: comoving distance to edges of shells
-    :return: convergence kappa map
-    """
-
-    dr_array = comoving_edges[1:] - comoving_edges[:-1]
-    comoving_max = comoving_edges[-1]
-    comoving_centre = 0.5*(comoving_edges[:-1] + comoving_edges[1:])
-
-    #Lensing efficiency kernel
-    comoving_prefactors = dr_array * (comoving_max - comoving_centre) * comoving_centre / (comoving_max * a_centre)
-    comoving_prefactors *= kappa_prefactor
-    
-    K = 0
-    for i in range(density_shells.shape[0]):
-        K += comoving_prefactors[i]*density_shells[i]
-        
-    return K
 
 
 class MakeKappaShells(BaseMemmapParallel):
@@ -63,9 +30,10 @@ class MakeKappaShells(BaseMemmapParallel):
         d = self.cosmo_fiducial.comoving_distance(z).value
         reverse_interp  = interpolate.CubicSpline(d, z)
 
+        #The redshift of the shell is still set to the left edge, which corresponds
+        #to the radial surface at which the lightcone is constructed usually
         comoving_edges  = self.cosmo_fiducial.comoving_distance(z_bin_edges).value
-        comoving_center = (comoving_edges[1:] + comoving_edges[:-1])/2
-        z_center        = reverse_interp(comoving_center) #Get redshift at the central radius of each radial shell
+        z_center        = reverse_interp(comoving_edges[:-1])
 
         self.comoving_edges = comoving_edges
         self.z_center       = z_center
