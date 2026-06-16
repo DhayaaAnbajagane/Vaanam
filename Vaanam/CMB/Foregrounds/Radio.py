@@ -156,9 +156,8 @@ class BaseL21LuminosityFunction:
         nr  = np.trapz(N * HMF, np.log10(M))
 
         #Fudge factor. I needed to include this to match the Sehgal counts
-        #Not quite sure where this comes from or how to handle this, but
-        #just doing this for now..... Li++ note they tweaked Lmin so they
-        #matched observations, so I guess this is how that factor translates
+        #Li++ note they tweaked Lmin so they matched observations (since Lmin
+        #set the dN/dS normalization) and this is how that tweak translates 
         #onto my end.
         nr  = nr * 0.1
 

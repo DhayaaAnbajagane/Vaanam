@@ -3,7 +3,7 @@ import healpy as hp
 from scipy import linalg
 
 from .constants import Tcmb
-from .Beam import DeconvolvedComponent
+from .Beam import DeconvolvedComponent, UnitBeam
 from .Noise import NoiseComponent
 from .SED import tSZ
 
@@ -12,12 +12,22 @@ class BaseILC:
     def __init__(self, Beam, Components, lmax, frequencies):
         
         self.Beam       = Beam
-        self.Components = [DeconvolvedComponent(c, Beam) for c in Components]
+        self.Components = [self._deconvolve_component(c, Beam) for c in Components]
+        self._OComp     = Components
         self.lmax       = lmax
         self.freq       = frequencies
 
         self.Nfreq      = len(self.freq)
         self.Ncomp      = len(self.Components)
+
+
+    def _deconvolve_component(self, c, Beam):
+
+        if isinstance(c, NoiseComponent):
+            return DeconvolvedComponent(c, Beam)
+        else:
+            return DeconvolvedComponent(c, UnitBeam)
+        
 
     def gen_weights(self, target_SED):
         raise NotImplementedError("You are using a Base Class which does not define gen_weights") 

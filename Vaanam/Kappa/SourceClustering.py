@@ -3,6 +3,7 @@ import numpy as np
 import joblib
 import gc, os
 
+__all__ = ['MakeKappaBinsSC', 'MakeNoiseSC']
 
 class MakeKappaBinsSC(MakeTomographicBins):
 
@@ -115,7 +116,7 @@ class MakeKappaBinsSC(MakeTomographicBins):
         return k, d
 
 
-class MakeSCNoise(object):
+class MakeNoiseSC(object):
 
     def __init__(self, method = None):
 

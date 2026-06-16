@@ -30,15 +30,21 @@ class NoiseComponent:
         self.lknee = {k:v for k, v in zip(self.bands, self.lknee)}
 
     def power(self, ell, nu, nu2 = None):
+        
+        ell = np.atleast_1d(ell)
 
+        if nu2 is None: nu2 = nu
+        
         if nu2 != nu:
-            return np.zeros(ell) #Noise uncorrelated between bands
+            return np.zeros(ell.size) #Noise uncorrelated between bands
         else:
             nu_label = self.bands[np.argmin(np.abs(nu - self.bands))]
 
-            N_ell  = self.Ninst[nu_label]**2 + self.Natm[nu_label]**2 * np.power(ell/self.lknee[nu_label], -self.aknee[nu_label])
-            N_ell *= np.radians(1/60)**2
-
+            with np.errstate(divide = 'ignore', invalid = 'ignore'):
+                N_ell  = self.Ninst[nu_label]**2 + self.Natm[nu_label]**2 * np.power(ell/self.lknee[nu_label], -self.aknee[nu_label])
+                N_ell *= np.radians(1/60)**2
+                N_ell  = np.where(ell == 0, 0, N_ell)
+        
         return N_ell
     
 

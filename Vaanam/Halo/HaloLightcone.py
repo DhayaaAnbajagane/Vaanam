@@ -1,6 +1,6 @@
 import numpy as np
 from scipy import interpolate
-from astropy.cosmology import FlatwCDM
+from astropy.cosmology import Flatw0waCDM
 import healpy as hp
 from astropy import units as u
 import joblib
@@ -8,18 +8,20 @@ import warnings
 
 from ..utils import MakeTomographicBins
 
+__all__ = ['MakeLightcone', 'MakeNumberDensityShells', 'MakeNumberDensityBins']
+
 class MakeLightcone(object):
 
-    def __init__(self, OmegaM, h, w0, z_bin_edges, Boxsize, njobs = -1):
+    def __init__(self, OmegaM, h, w0, wa, z_bin_edges, Boxsize, n_jobs = -1):
 
-        self.cosmo_fiducial = FlatwCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
+        self.cosmo_fiducial = Flatw0waCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
         self.z_bin_edges    = z_bin_edges
 
         comoving_edges      = self.cosmo_fiducial.comoving_distance(z_bin_edges).value
         self.comoving_edges = comoving_edges
 
         self.Boxsize = Boxsize
-        self.njobs   = njobs
+        self.n_jobs  = n_jobs
 
 
     def process(self, halo_catalogs):
@@ -27,8 +29,13 @@ class MakeLightcone(object):
         assert len(self.z_bin_edges) - 1 == len(halo_catalogs), "The number of redshift bins is different from number of halo catalog"
         
         with joblib.parallel_backend("loky"):
-            jobs    = [joblib.delayed(self.single_run)(i, halo_catalogs[i]) for i in np.arange(len(halo_catalogs))]
-            outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
+
+            #Random ordering to balance the load across processes better
+            nshells = len(halo_catalogs)
+            jobs    = [joblib.delayed(self.single_run)(halo_catalogs[i], self.z_bin_edges[i], self.z_bin_edges[i+1])
+                       for i in np.random.choice(nshells, nshells, replace = False)]
+            
+            outputs = joblib.Parallel(n_jobs = self.n_jobs, verbose=10)(jobs)
 
             final_output = []
             for o in outputs: final_output.append(o)
@@ -36,11 +43,13 @@ class MakeLightcone(object):
         return np.concatenate(final_output, axis = 0)
 
 
-    def single_run(self, i, h):
+    def single_run(self, h, z_min, z_max):
         
+        assert z_min < z_max, f"The z_min ({z_min}) cannot be less than or equal to z_max ({z_max})."
+
         #Get minimum and maximum point of shell
-        d_min = self.comoving_edges[i]
-        d_max = self.comoving_edges[i + 1]
+        d_min = self.cosmo_fiducial.comoving_distance(z_min).value
+        d_max = self.cosmo_fiducial.comoving_distance(z_max).value
 
         #Set up interpolator to quick-convert distance to redshift
         #Purposefully written to be unrealistically broad in redshift
@@ -115,17 +124,37 @@ class MakeLightcone(object):
 
 class MakeNumberDensityShells(object):
 
-    def __init__(self, z_bin_edges, NSIDE, njobs = -1):
+    def __init__(self, z_bin_edges, NSIDE, n_jobs = -1):
 
         self.NSIDE       = NSIDE
         self.z_bin_edges = z_bin_edges
         self.pix_area    = hp.nside2pixarea(self.NSIDE, degrees = True) * (60 * 60) #in arcmin^2
+        self.n_jobs      = n_jobs
 
+        assert np.all(np.diff(z_bin_edges) > 0), "z_bin_edges must be in ascending order and/or cannot have repeated entries"
+        assert (n_jobs == -1) | (n_jobs > 0),    "n_jobs must be -1 or positive"
+
+
+    def single_run(self, h, z_min, z_max):
+
+        Mask = (h['z'] > z_min) & (h['z'] < z_max)
+        pix  = hp.ang2pix(self.NSIDE, h['ra'][Mask], h['dec'][Mask], lonlat = True)
+    
+        unique_pix, idx_rep = np.unique(pix, return_inverse=True)
+
+        n_map = np.zeros(hp.nside2npix(self.NSIDE))
+
+        n_map[unique_pix]  += np.bincount(idx_rep)
+        n_map /= self.pix_area
+
+        return n_map
 
     def process(self, halo_lightcone_catalog):
 
         
         def single_run(i):
+
+            assert self.z_bin_edges[i] < self.z_bin_edges[i+1], f"z_min > z_max somehow ({self.z_bin_edges[i]} > {self.z_bin_edges[i+1]})"
 
             h    = halo_lightcone_catalog #Simple alias
             Mask = (h['z'] > self.z_bin_edges[i]) & (h['z'] < self.z_bin_edges[i + 1])
@@ -139,14 +168,14 @@ class MakeNumberDensityShells(object):
             n_map[unique_pix]  += np.bincount(idx_rep)
             n_map /= self.pix_area
 
-            return n_map
+            return i, n_map
         
-
+        #Assign jobs in random order of shells, to balance the load better
         nshells = len(self.z_bin_edges) - 1
-        jobs = [joblib.delayed(single_run)(i) for i in np.arange(nshells)]
+        jobs = [joblib.delayed(single_run)(i) for i in np.random.choice(nshells, nshells, replace = False)]
 
         with joblib.parallel_backend("loky"):
-            outputs        = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)    
+            outputs        = joblib.Parallel(n_jobs = self.n_jobs, verbose=10)(jobs)    
             number_density = np.zeros([nshells, hp.nside2npix(self.NSIDE)], dtype = np.float32)        
             for o in outputs: number_density[o[0], :] = o[1]
 

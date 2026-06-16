@@ -24,7 +24,8 @@ class Cls:
             self.function = interpolate.PchipInterpolator(ell, Cls, extrapolate = False)
 
     def eval(self, ell):
-        return self.function(ell)
+        with np.errstate(invalid = 'ignore', divide = 'ignore'):
+            return self.function(ell)
     
     def eval_Dl(self, ell): 
         return self.eval(ell) * ell * (ell + 1) / (2 * np.pi)

@@ -1,13 +1,12 @@
 import numpy as np
 from astropy import units as u
-from astropy.cosmology import FlatwCDM
+from astropy.cosmology import Flatw0waCDM
 
 __all__ = ['process_pkdgrav_halos']
 
-def process_pkdgrav_halos(halos, OmegaM, h, w0, Boxsize_Mpc):
+def process_pkdgrav_halos(halos, OmegaM, h, w0, wa, Boxsize_Mpc):
 
-    cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
-
+    cosmo_fiducial = Flatw0waCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
     rho_crit       = cosmo_fiducial.critical_density(0).to(u.Msun/ u.Mpc ** 3)
     Lbox           = Boxsize_Mpc * u.Mpc
 

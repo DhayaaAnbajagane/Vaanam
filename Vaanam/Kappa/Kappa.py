@@ -1,7 +1,7 @@
 import numpy as np
 import healpy as hp
 from scipy import interpolate
-from astropy.cosmology import FlatwCDM
+from astropy.cosmology import Flatw0waCDM
 from astropy import constants as const
 from astropy import units as u
 import joblib, os, gc
@@ -12,7 +12,6 @@ from ..utils import MakeTomographicBins, BaseMemmapParallel
 __all__ = ['MakeKappaShells', 'MakeKappaBins', 'MakeMapFromCat']
 
 
-
 def kappa_prefactor(H0, om0, length_unit='Mpc'):
     bit_with_units = H0.to(u.s ** -1)/const.c.to(str(length_unit + '/s'))
 
@@ -21,9 +20,9 @@ def kappa_prefactor(H0, om0, length_unit='Mpc'):
 
 class MakeKappaShells(BaseMemmapParallel):
 
-    def __init__(self, OmegaM, h, w0, z_bin_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, OmegaM, h, w0, wa, z_bin_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
-        self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
+        self.cosmo_fiducial = Flatw0waCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
         self.z_bin_edges    = z_bin_edges
 
         z = np.linspace(min(self.z_bin_edges), max(self.z_bin_edges), 10_000)

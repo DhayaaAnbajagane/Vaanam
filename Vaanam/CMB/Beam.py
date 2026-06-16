@@ -1,6 +1,12 @@
 import numpy as np, copy
 from .Noise import NoiseComponent
 
+
+__all__ = ['Beam', 'UnitBeam', 'ConvolvedCls', 'DeconvolvedCls', 'ChromaticGaussianBeam',
+           'BeamPlanck', 'BeamSPT', 'BeamACT', 'BeamSO', 'BeamASO', 'BeamS4Wide',
+           'ConvolvedComponent', 'DeconvolvedComponent']
+
+
 class Beam:
     def __init__(self, scale, mode = 'gaussian'):
 
@@ -9,6 +15,16 @@ class Beam:
 
     def eval(self, ell):
         return np.exp( -self.scale * ell*(ell + 1)/2)
+    
+
+class UnitBeam:
+    def __init__(self, scale, mode = 'gaussian'):
+
+        self.mode  = mode
+        self.scale = scale * np.sqrt(8 * np.log(2)) 
+
+    def eval(self, ell):
+        return np.ones_like(ell)
 
     
         
@@ -134,9 +150,9 @@ class ConvolvedComponent:
     def powermatrix(self, ell, nu):
 
         if isinstance(self.Component, NoiseComponent):
-            return self.Component.powermatrix(ell, nu, nu2) #Noise already has beam in it
+            return self.Component.powermatrix(ell, nu, nu) #Noise already has beam in it
         else:
-            return self.ChromaticBeam.powermatrix(ell, nu, nu2) * self.Component.powermatrix(ell, nu, nu2)
+            return self.ChromaticBeam.powermatrix(ell, nu, nu) * self.Component.powermatrix(ell, nu, nu)
         
 
 
