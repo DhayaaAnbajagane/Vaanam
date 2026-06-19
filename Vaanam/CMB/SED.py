@@ -2,8 +2,38 @@ import numpy as np
 from scipy import interpolate
 from .constants import c, h, k, Tcmb
 
+__all__ = ['SED', 'Uniform', 'BlackBody', 'convert_B_to_deltaT', 
+           'dBdT', 'PowerLaw', 'ModifiedBlackBody', 'tSZ']
+
 class SED:
+
+    r"""
+    Represent a spectral energy distribution.
+    
+    Parameters
+    ----------
+    function : callable, optional
+        Function mapping frequency in Hz to spectral response.
+    nu : array_like, optional
+        Frequencies used to tabulate an interpolated SED.
+    B : array_like, optional
+        Tabulated response values corresponding to ``nu``.
+    """
     def __init__(self, function = None, nu = None, B = None):
+
+        r"""
+        Initialize a functional or tabulated spectral response.
+        
+        Parameters
+        ----------
+        function : callable, optional
+            Direct frequency-response function.
+        nu : array_like, optional
+            Frequencies of a tabulated response.
+        B : array_like, optional
+            Response values. When both ``nu`` and ``B`` are supplied, a
+            shape-preserving interpolator is constructed.
+        """
         
         self.function = function
         self.nu = nu
@@ -14,9 +44,37 @@ class SED:
 
 
     def eval(self, nu):
+
+        r"""
+        Evaluate the spectral response.
+        
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+        
+        Returns
+        -------
+        response : numpy.ndarray
+            Spectral response evaluated at ``nu``.
+        """
         return self.function(nu)
     
     def __mul__(self, other):
+
+        r"""
+        Multiply this SED by another SED or a scalar.
+        
+        Parameters
+        ----------
+        other : SED or scalar
+            Multiplicative response.
+        
+        Returns
+        -------
+        New : SED
+            New SED evaluating the product.
+        """
         
         New = self.__class__(**{k:v for k, v in vars(self).items() if not callable(v)})
 
@@ -28,6 +86,20 @@ class SED:
         return New
     
     def __div__(self, other):
+
+        r"""
+        Divide this SED by another SED or a scalar.
+        
+        Parameters
+        ----------
+        other : SED or scalar
+            Divisor.
+        
+        Returns
+        -------
+        New : SED
+            New SED evaluating the ratio.
+        """
 
         New = self.__class__(**{k:v for k, v in vars(self).items() if not callable(v)})
         
@@ -43,6 +115,20 @@ class SED:
 
     def __sub__(self, other):
 
+        r"""
+        Subtract another SED or scalar response.
+        
+        Parameters
+        ----------
+        other : SED or scalar
+            Response to subtract.
+        
+        Returns
+        -------
+        New : SED
+            New SED evaluating the difference.
+        """
+
         New = self.__class__(**{k:v for k, v in vars(self).items() if not callable(v)})
         
         if isinstance(other, SED):
@@ -54,20 +140,87 @@ class SED:
     
 
 class Uniform(SED):
-    def eval(self, nu): return np.ones_like(nu)
+
+    r"""
+    Frequency-independent unit spectral response.
+    """
+    def eval(self, nu): 
+        r"""
+        Return a unit response at every frequency.
+
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies defining the output shape.
+
+        Returns
+        -------
+        response : numpy.ndarray
+            Array of ones.
+        """
+
+        return np.ones_like(nu)
 
     
 class BlackBody(SED):
+
+    r"""
+    Planck blackbody spectral energy distribution.
+    
+    Parameters
+    ----------
+    T : float
+        Blackbody temperature in kelvin.
+    """
     def __init__(self, T, **kwargs):
+
+        r"""
+        Initialize a blackbody SED.
+        
+        Parameters
+        ----------
+        T : float
+            Blackbody temperature in kelvin.
+        **kwargs
+            Additional arguments passed to :class:`SED`.
+        """
         self.T = T
         super().__init__(**kwargs)
 
     def eval(self, nu):
+
+        r"""
+        Evaluate the Planck specific intensity.
+        
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+        
+        Returns
+        -------
+        B_nu : numpy.ndarray
+            Blackbody spectral radiance in SI units.
+        """
         term1 = 2*h*nu**3/c**2
         term2 = 1/(np.exp(h*nu/k/self.T) - 1)
         return term1 * term2
 
     def derivative_T(self, nu):
+
+        r"""
+        Evaluate the temperature derivative of the Planck spectrum.
+        
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+        
+        Returns
+        -------
+        dB_dT : numpy.ndarray
+            Derivative of spectral radiance with respect to temperature.
+        """
         term1 = 2*h**2*nu**4/c**2/k
         term2 = np.exp(h*nu/k/self.T)/(np.exp(h*nu/k/self.T) - 1)**2
         term3 = 1/self.T**2
@@ -75,35 +228,177 @@ class BlackBody(SED):
         return term1 * term2 * term3
 
 
-def convert_B_to_deltaT(nu): return 1/BlackBody(Tcmb).derivative_T(nu) * 1e6 #Kelvin to microkelvin.
+def convert_B_to_deltaT(nu): 
+    r"""
+    Convert specific-intensity units to CMB temperature units.
+
+    Parameters
+    ----------
+    nu : array_like
+        Frequencies in Hz.
+
+    Returns
+    -------
+    conversion : numpy.ndarray
+        Multiplicative conversion from intensity to
+        :math:`\mu\mathrm{K}_{\mathrm{CMB}}`.
+    """
+
+    return 1/BlackBody(Tcmb).derivative_T(nu) * 1e6 #Kelvin to microkelvin.
 
 
 class dBdT(BlackBody):
-    def eval(self, nu): return self.derivative_T(nu)
+
+    r"""
+    Spectral response equal to the temperature derivative of a blackbody.
+    """
+    def eval(self, nu): 
+        r"""
+        Evaluate the blackbody temperature derivative.
+
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+
+        Returns
+        -------
+        response : numpy.ndarray
+            :math:`\partial B_\nu/\partial T`.
+        """
+        return self.derivative_T(nu)
+
 
     
 class PowerLaw(SED):
+
+    r"""
+    Power-law SED expressed in CMB temperature units.
+    
+    Parameters
+    ----------
+    alpha : float
+        Frequency power-law index.
+    """
     def __init__(self, alpha, **kwargs):
+
+        r"""
+        Initialize a power-law SED.
+        
+        Parameters
+        ----------
+        alpha : float
+            Frequency power-law index.
+        **kwargs
+            Additional arguments passed to :class:`SED`.
+        """
         self.alpha = alpha
         super().__init__(**kwargs)
 
     def eval(self, nu):
+
+        r"""
+        Evaluate the power-law response.
+        
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+        
+        Returns
+        -------
+        response : numpy.ndarray
+            Power-law response converted to CMB temperature units.
+        """
         return nu**self.alpha * convert_B_to_deltaT(nu)
 
 
 class ModifiedBlackBody(BlackBody):
+
+    r"""
+    Modified-blackbody SED expressed in CMB temperature units.
+    
+    Parameters
+    ----------
+    T : float
+        Dust temperature in kelvin.
+    beta : float
+        Emissivity power-law index.
+    """
     
     def __init__(self, T, beta, **kwargs):
+
+        r"""
+        Initialize a modified-blackbody SED.
+        
+        Parameters
+        ----------
+        T : float
+            Blackbody temperature in kelvin.
+        beta : float
+            Emissivity index.
+        **kwargs
+            Additional arguments passed to :class:`BlackBody`.
+        """
         self.beta = beta
         super().__init__(T, **kwargs)   
 
-    def eval(self, nu): return nu**self.beta * super().eval(nu) * convert_B_to_deltaT(nu)
-    def derivative_T(self, nu): return nu**self.beta * convert_B_to_deltaT(nu)
+    def eval(self, nu): 
+        r"""
+        Evaluate the modified-blackbody response.
+
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+
+        Returns
+        -------
+        response : numpy.ndarray
+            Modified-blackbody response in CMB temperature units.
+        """
+
+        return nu**self.beta * super().eval(nu) * convert_B_to_deltaT(nu)
+    
+    def derivative_T(self, nu): 
+        r"""
+        Evaluate the stored modified-blackbody temperature response.
+
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+
+        Returns
+        -------
+        response : numpy.ndarray
+            Frequency-dependent response used by this model.
+        """  
+        return nu**self.beta * convert_B_to_deltaT(nu)
 
 
 class tSZ(SED):
 
+    r"""
+    Nonrelativistic thermal Sunyaev-Zel'dovich spectral response.
+    """
+
     def eval(self, nu): 
+
+        r"""
+        Evaluate the nonrelativistic thermal-SZ frequency function.
+        
+        Parameters
+        ----------
+        nu : array_like
+            Frequencies in Hz.
+        
+        Returns
+        -------
+        g_nu : numpy.ndarray
+            Dimensionless thermal-SZ response
+            :math:`x\coth(x/2)-4`.
+        """
         x = h*nu/k/Tcmb
         g = x/np.tanh(x/2) - 4
         return g

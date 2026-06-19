@@ -12,7 +12,21 @@ BASE_FOREGROUND = [CMBLensedTemperatureP18(), InfraredClusteredG15(),
                    InfraredPoissonG15(), RadioG15(), kSZG15()]
 
 
+
+__all__ = ['BaseSimMap', 'SurveyMVtSZMaker', 'PlancktSZMaker', 'SPT3GtSZMaker', 
+           'ACTDR6tSZMaker', 'SOtSZMaker', 'ASOtSZMaker', 'S4WidetSZMaker', 
+           'SPT3GPlancktSZMaker', 'ACTDR6PlancktSZMaker', 'SOPlancktSZMaker', 
+           'ASOPlancktSZMaker', 'SPT3GASOPlancktSZMaker',]
+
 class BaseSimMap(BaseILC):
+
+    r"""
+    Mixin for generating correlated multifrequency Gaussian sky maps.
+    
+    The total component covariance is converted into correlated
+    spherical-harmonic coefficients and then synthesized into HEALPix
+    maps.
+    """
 
     def _matrix_sqrt(self, C):
         """
@@ -91,6 +105,27 @@ class BaseSimMap(BaseILC):
 
     def make_map(self, NSIDE, seed = None, lmax = None, pixwin = False):
 
+        r"""
+        Generate a Gaussian multifrequency map realization.
+        
+        Parameters
+        ----------
+        NSIDE : int
+            HEALPix resolution parameter.
+        seed : int, optional
+            Random-number seed.
+        lmax : int, optional
+            Maximum multipole. Defaults to ``3 * NSIDE - 1``.
+        pixwin : bool, optional
+            Whether to include the HEALPix pixel window in map synthesis.
+        
+        Returns
+        -------
+        Maps : numpy.ndarray
+            Array of frequency maps with shape
+            ``(n_frequency, hp.nside2npix(NSIDE))``.
+        """
+
         freq = self.freq
         ellmax_default = 3 * NSIDE - 1
 
@@ -115,58 +150,110 @@ class BaseSimMap(BaseILC):
 
 
 class SurveyMVtSZMaker(MVtSZMaker, BaseSimMap):
+
+    r"""
+    Survey thermal-SZ ILC with Gaussian map-simulation support.
+    
+    This class combines :class:`MVtSZMaker` with
+    :class:`BaseSimMap`; concrete subclasses specify beams and noise.
+    """
     pass
 
 class PlancktSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Planck thermal-SZ ILC and multifrequency map simulator.
+    """
     Beam       = BeamPlanck()
     Components = BASE_FOREGROUND + [NoisePlanck()]
 
 
 class SPT3GtSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    SPT-3G thermal-SZ ILC and multifrequency map simulator.
+    """
     Beam       = BeamSPT()
     Components = BASE_FOREGROUND + [NoiseSPT3G()]
 
 
 class ACTDR6tSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    ACT DR6 thermal-SZ ILC and multifrequency map simulator.
+    """
     Beam       = BeamACT()
     Components = BASE_FOREGROUND + [NoiseACTDR6()]
 
 
 class SOtSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Simons Observatory thermal-SZ ILC and map simulator.
+    """
     Beam       = BeamSO()
     Components = BASE_FOREGROUND + [NoiseSO()]
 
 
 class ASOtSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Advanced Simons Observatory thermal-SZ ILC and map simulator.
+    """
     Beam       = BeamASO()
     Components = BASE_FOREGROUND + [NoiseASO()]
 
 
 class S4WidetSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    CMB-S4 wide thermal-SZ ILC and map simulator.
+    """
     Beam       = BeamS4Wide()
     Components = BASE_FOREGROUND + [NoiseS4Wide()]
 
 
 class SPT3GPlancktSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Joint SPT-3G and Planck thermal-SZ ILC and map simulator.
+    """
     Beam       = BeamSPT() + BeamPlanck()
     Components = BASE_FOREGROUND + [NoiseSPT3G() + NoisePlanck()]
 
 
 class ACTDR6PlancktSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Joint ACT DR6 and Planck thermal-SZ ILC and map simulator.
+    """
     Beam       = BeamACT() + BeamPlanck()
     Components = BASE_FOREGROUND + [NoiseACTDR6() + NoisePlanck()]
 
 
 class SOPlancktSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Joint Simons Observatory and Planck thermal-SZ ILC.
+    """
     Beam       = BeamSO() + BeamPlanck()
     Components = BASE_FOREGROUND + [NoiseSO() + NoisePlanck()]
 
 
 class ASOPlancktSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Joint Advanced Simons Observatory and Planck thermal-SZ ILC.
+    """
     Beam       = BeamASO() + BeamPlanck()
     Components = BASE_FOREGROUND + [NoiseASO() + NoisePlanck()]
 
 
 class SPT3GASOPlancktSZMaker(SurveyMVtSZMaker):
+
+    r"""
+    Joint SPT-3G, Advanced Simons Observatory, and Planck thermal-SZ
+    ILC and multifrequency map simulator.
+    """
     Beam       = BeamSPT() + BeamASO() + BeamPlanck()
     Components = BASE_FOREGROUND + [NoiseSPT3G() + NoiseASO() + NoisePlanck()]

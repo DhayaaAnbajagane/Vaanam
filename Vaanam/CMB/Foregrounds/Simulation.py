@@ -4,17 +4,59 @@ from astropy.cosmology import FlatwCDM
 from astropy import units as u
 import joblib, os, gc
 
-from ...utils import BaseMemmapParallel, poisson_sample_fast
+from ...utils import BaseMemmapParallel
 
 
 flux2mJy = 1.0502650402891524e-19 * 1e3
 
 class MakeRadioLuminosity(BaseMemmapParallel):
 
+    r"""
+    Generate multifrequency radio-source intensity maps from density shells.
+    
+    Low-occupancy shells use explicit Poisson source catalogs, while high-occupancy shells use a luminosity-moment field approximation.
+    """
     def __init__(self, RadioFuncs, out_frequencies, OmegaM, h, w0, z_bin_edges, 
                  mask_threshold = np.inf, mask_freq_ind = 0, seed = None, method_swap_threshold = 50, 
                  use_abundance_match = False, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
+
+        r"""
+        Initialize the radio-source map generator.
+        
+        Parameters
+        ----------
+        RadioFuncs : sequence
+            Radio luminosity-function models to simulate.
+        out_frequencies : array_like
+            Output observing frequencies in Hz.
+        OmegaM : float
+            Present-day matter density parameter, :math:`\Omega_{\mathrm{m}}`.
+        h : float
+            Dimensionless Hubble parameter.
+        w0 : float
+            Constant dark-energy equation-of-state parameter.
+        z_bin_edges : array_like
+            Redshift boundaries of the radial shells.
+        mask_threshold : float, optional
+            Flux threshold used to mask bright sources.
+        mask_freq_ind : int, optional
+            Frequency index at which the masking threshold is applied.
+        seed : int, optional
+            Random-number seed.
+        method_swap_threshold : float, optional
+            Expected sources per pixel above which the field method is used.
+        use_abundance_match : bool, optional
+            Whether to abundance-match luminosity to local density.
+        n_jobs : int, optional
+            Number of parallel workers.
+        tmp_path : str, optional
+            Directory used for temporary memory-mapped arrays.
+        max_nbytes : int or str, optional
+            Joblib memory-mapping threshold.
+        verbose : int, optional
+            Parallel-execution verbosity.
+        """
         self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
         self.z_bin_edges    = z_bin_edges
         self.RadioFuncs     = RadioFuncs
@@ -48,6 +90,24 @@ class MakeRadioLuminosity(BaseMemmapParallel):
 
     def process(self, density_shells):
         
+
+        r"""
+        Convert density shells into multifrequency radio intensity maps.
+        
+        Parameters
+        ----------
+        density_shells : array_like
+            Matter-density shells with shape ``(n_shells, n_pixels)``.
+        
+        Returns
+        -------
+        RAD : numpy.ndarray
+            Multifrequency radio intensity maps.
+        
+        Notes
+        -----
+        Low-occupancy shells are populated with explicit Poisson source catalogs. High-occupancy shells use the first two luminosity moments and an effective Poisson density.
+        """
         shape = density_shells.shape
         path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
         np.save(path, density_shells); del density_shells; gc.collect()
@@ -60,6 +120,20 @@ class MakeRadioLuminosity(BaseMemmapParallel):
 
         def single_run(i_array):
 
+
+            r"""
+            Process a subset of radial shells and write a partial radio map.
+            
+            Parameters
+            ----------
+            i_array : array_like
+                Indices of shells assigned to this worker.
+            
+            Returns
+            -------
+            i_array : numpy.ndarray
+                Processed shell indices identifying the partial output.
+            """
             d     = np.load(path, mmap_mode = 'r')
 
             i_beg = np.min(i_array)

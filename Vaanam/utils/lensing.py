@@ -2,7 +2,7 @@
 import numpy as np
 import healpy as hp
 
-from astropy.cosmology import FlatLambdaCDM, FlatwCDM, units as cosmo_u
+from astropy.cosmology import Flatw0waCDM, units as cosmo_u
 from astropy import units as u
 
 __all__ = ['kappa_to_shear', 'shear_to_kappa', 'compute_rho_c1']
@@ -64,9 +64,38 @@ def shear_to_kappa(gamma1, gamma2, lmax = None):
     return E_map, B_map
 
 
-def compute_rho_c1(OmegaM, h, w0 = -1):
+def compute_rho_c1(OmegaM, h, w0 = -1, wa = 0.0):
 
-    cosmo_fiducial = FlatwCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
+    r"""
+    Compute the intrinsic-alignment normalization
+    :math:`\rho_{\mathrm{crit},0} C_1`.
+
+    Parameters
+    ----------
+    OmegaM : float
+        Present-day matter density parameter, :math:`\Omega_{\mathrm{m}}`.
+    h : float
+        Dimensionless Hubble parameter, defined through
+        :math:`H_0 = 100h\,\mathrm{km\,s^{-1}\,Mpc^{-1}}`.
+    w0 : float, optional
+        Constant dark-energy equation-of-state parameter.
+
+    Returns
+    -------
+    rho_c1 : float
+        Product of the present-day critical density and the conventional
+        intrinsic-alignment normalization
+        :math:`C_1 = 5\times10^{-14}\,\mathrm{Mpc}^3\,
+        M_\odot^{-1}h^{-2}`.
+
+    Notes
+    -----
+    The calculation explicitly removes the little-:math:`h` unit before
+    converting :math:`C_1` to CGS units.
+    """
+
+
+    cosmo_fiducial = Flatw0waCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
     
     c1     = 5e-14 * u.Mpc**3/(u.solMass * cosmo_u.littleh**2)
     c1_cgs = (c1* (cosmo_u.littleh/h)**2).cgs

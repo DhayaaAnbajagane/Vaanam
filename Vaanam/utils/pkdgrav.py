@@ -6,6 +6,47 @@ __all__ = ['process_pkdgrav_halos']
 
 def process_pkdgrav_halos(halos, OmegaM, h, w0, wa, Boxsize_Mpc):
 
+    r"""
+    Convert a PKDGRAV halo catalog to the standard lightcone catalog format.
+
+    Halo positions, radii, and masses are converted from PKDGRAV simulation
+    units to comoving Mpc and solar masses. Cartesian positions are shifted
+    from the simulation convention centered on zero to coordinates spanning
+    the interval from zero to the box size.
+
+    Parameters
+    ----------
+    halos : structured array
+        PKDGRAV halo catalog containing the fields ``rPot``, ``rcen``,
+        ``rMax``, and ``fMAss``.
+    OmegaM : float
+        Present-day matter density parameter, :math:`\Omega_{\mathrm{m}}`.
+    h : float
+        Dimensionless Hubble parameter, defined through
+        :math:`H_0 = 100h\,\mathrm{km\,s^{-1}\,Mpc^{-1}}`.
+    w0 : float
+        Present-day dark-energy equation-of-state parameter.
+    wa : float
+        Time-variation parameter of the dark-energy equation of state.
+    Boxsize_Mpc : float
+        Comoving side length of the simulation box in Mpc.
+
+    Returns
+    -------
+    Catalog : numpy.ndarray
+        Structured halo catalog with fields ``M``, ``rhalf``, ``x``, ``y``,
+        and ``z``. Masses are in :math:`M_\odot`; positions and half-mass
+        radii are in comoving Mpc.
+
+    Notes
+    -----
+    The particle-mass normalization is obtained from the present-day critical
+    density and the comoving box volume. The PKDGRAV mass field is assumed to
+    already include the simulation-specific matter-density and particle-count
+    normalization factors.
+    """
+
+
     cosmo_fiducial = Flatw0waCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
     rho_crit       = cosmo_fiducial.critical_density(0).to(u.Msun/ u.Mpc ** 3)
     Lbox           = Boxsize_Mpc * u.Mpc

@@ -6,15 +6,20 @@ import joblib, os, gc
 
 from ..constants import c
 
-__all__ = ['BaseL21LuminosityFunction', 'L21RadioFRILuminosityFunction', 'L21RadioFRIILuminosityFunction']
+__all__ = ['BaseL21Luminosity', 'L21FRILuminosity', 'L21FRIILuminosity']
 
 
 Mpc_to_m = 3.085677581491367e22
 Jy_to_SI = 1e-26
-        
 
-class BaseL21LuminosityFunction:
+class BaseL21Luminosity:
 
+
+    r"""
+    Base model for the Li et al. radio luminosity function.
+    
+    Derived classes define the population-specific luminosity, halo-occupation, redshift-evolution, and beaming parameters.
+    """
     model_frequency = 151e6 #151 MHz represented in Hz
     Lstar = None
     m = None
@@ -23,6 +28,15 @@ class BaseL21LuminosityFunction:
     
     def __init__(self, ccl_cosmo = None):
 
+
+        r"""
+        Initialize the luminosity-function model and optional CCL cosmology.
+        
+        Parameters
+        ----------
+        ccl_cosmo : pyccl.Cosmology, optional
+            Cosmology used for halo statistics, distances, and expansion rates.
+        """
         if ccl_cosmo is None:
             print("NO COSMO OBJECT PROVIDED")
         
@@ -37,6 +51,22 @@ class BaseL21LuminosityFunction:
     
     def evaluate(self, Lx, z):
 
+
+        r"""
+        Evaluate the luminosity function at the requested luminosity and redshift.
+        
+        Parameters
+        ----------
+        Lx : array_like
+            Radio luminosity at the model reference frequency.
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        phi : numpy.ndarray
+            Differential number density per decade in luminosity.
+        """
         phi = self._raw_phi(Lx) * self.number_density(z) * self._norm()
 
         return phi
@@ -44,6 +74,20 @@ class BaseL21LuminosityFunction:
     
     def _raw_phi(self, Lx):
 
+
+        r"""
+        Evaluate the unnormalized broken-power-law luminosity dependence.
+        
+        Parameters
+        ----------
+        Lx : array_like
+            Radio luminosity at the model reference frequency.
+        
+        Returns
+        -------
+        phi : numpy.ndarray
+            Unnormalized broken-power-law luminosity-function shape.
+        """
         Lstr = self.Lstar
         Lr   = Lx / Lstr
         phi  = np.where(Lx > Lstr, np.power(Lr, self.m), np.power(Lr, self.n))
@@ -53,6 +97,15 @@ class BaseL21LuminosityFunction:
     
     def _norm(self):
 
+
+        r"""
+        Compute the analytic normalization of the broken power law.
+        
+        Returns
+        -------
+        norm : float
+            Multiplicative normalization of the luminosity-function shape.
+        """
         if self.n != 0:
             norm = np.log(10) / ((1 - np.power(self.Lmin / self.Lstar, self.n)) / self.n - 1/self.m)
         else:
@@ -63,6 +116,28 @@ class BaseL21LuminosityFunction:
 
     def _integrate(self, z, Lpower, Lmin, Lmax, nL):
 
+
+        r"""
+        Integrate a luminosity moment over logarithmic luminosity.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        Lpower : float
+            Power of luminosity included in the integrand.
+        Lmin : float
+            Lower luminosity limit.
+        Lmax : float
+            Upper luminosity limit.
+        nL : int
+            Number of logarithmically spaced luminosity samples.
+        
+        Returns
+        -------
+        out : float or numpy.ndarray
+            Integrated luminosity moment at each redshift.
+        """
         z      = np.atleast_1d(z).astype(float)
         out    = np.zeros_like(z)
         Lrange = np.geomspace(Lmin, Lmax, nL)
@@ -78,16 +153,96 @@ class BaseL21LuminosityFunction:
         return out
     
     def integrateN(self, z, Lmin = 1e16, Lmax = 1e35, nL = 100):
+
+        r"""
+        Integrate the source number density over luminosity.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        Lmin : float
+            Lower luminosity limit.
+        Lmax : float
+            Upper luminosity limit.
+        nL : int
+            Number of logarithmically spaced luminosity samples.
+        
+        Returns
+        -------
+        number_density : float or numpy.ndarray
+            Zeroth luminosity moment.
+        """
         return self._integrate(z, 0, Lmin, Lmax, nL)
     
     def integrateL(self, z, Lmin = 1e16, Lmax = 1e35, nL = 100):
+
+        r"""
+        Integrate the first luminosity moment.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        Lmin : float
+            Lower luminosity limit.
+        Lmax : float
+            Upper luminosity limit.
+        nL : int
+            Number of logarithmically spaced luminosity samples.
+        
+        Returns
+        -------
+        luminosity_density : float or numpy.ndarray
+            First luminosity moment.
+        """
         return self._integrate(z, 1, Lmin, Lmax, nL)
     
     def integrateL2(self, z, Lmin = 1e16, Lmax = 1e35, nL = 100):
+
+        r"""
+        Integrate the second luminosity moment.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        Lmin : float
+            Lower luminosity limit.
+        Lmax : float
+            Upper luminosity limit.
+        nL : int
+            Number of logarithmically spaced luminosity samples.
+        
+        Returns
+        -------
+        second_moment : float or numpy.ndarray
+            Second luminosity moment.
+        """
         return self._integrate(z, 2, Lmin, Lmax, nL)
     
     def _determine_Lmin(self, z, convergence = 1e-3, Lmin = 1e16, Lmax = 1e35):
 
+
+        r"""
+        Determine a lower luminosity limit from integral convergence.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        convergence : float, optional
+            Allowed fractional loss in the integrated luminosity.
+        Lmin : float
+            Lower luminosity limit.
+        Lmax : float
+            Upper luminosity limit.
+        
+        Returns
+        -------
+        Lchoice : float
+            Lower luminosity threshold satisfying the requested convergence.
+        """
         Lin  = np.geomspace(Lmin, Lmax, 100)
         Lsum = np.array([self.integrateL(z, L, Lmax, nL = 1000) for L in Lin])
         res  = 1 - Lsum / Lsum[0] #The first entry should be the most complete integral
@@ -99,6 +254,36 @@ class BaseL21LuminosityFunction:
 
     def sample(self, z, nu, Nsample, rng, Lmin, Lmax, nL = 1000):
 
+
+        r"""
+        Draw frequency-dependent radio luminosities from the source model.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        nu : float or array_like
+            Observing frequency or frequencies in Hz.
+        Nsample : int
+            Number of source luminosities to draw.
+        rng : numpy.random.Generator
+            Random-number generator.
+        Lmin : float
+            Lower luminosity limit.
+        Lmax : float
+            Upper luminosity limit.
+        nL : int
+            Number of logarithmically spaced luminosity samples.
+        
+        Returns
+        -------
+        L_rvs : numpy.ndarray
+            Sampled luminosities, with frequency on the final axis when applicable.
+        
+        Notes
+        -----
+        The method inverse-transform samples total luminosity, applies random jet orientation, and combines beamed core emission with unbeamed lobe emission.
+        """
         L          = np.geomspace(Lmin, Lmax, nL)
         log10L     = np.log10(L)
         dn_dlog10L = self.evaluate(L, z)
@@ -150,6 +335,24 @@ class BaseL21LuminosityFunction:
 
     def number_density(self, z): 
         
+
+        r"""
+        Compute the comoving source number density from the halo occupation.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        nr : float
+            Comoving source number density.
+        
+        Notes
+        -----
+        A factor of 0.1 is applied to reproduce the source-count normalization used by the model.
+        """
         M   = np.geomspace(self.M_min, 1e16, 100)
         HMF = self.hmf(M, z)
         N   = self._get_N0(z) * np.power(M / self.M0, self.eta)
@@ -166,6 +369,20 @@ class BaseL21LuminosityFunction:
 
     def bias_effective(self, z): 
         
+
+        r"""
+        Compute the effective linear bias of the radio-source population.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        bef : float
+            Halo-occupation-weighted linear bias.
+        """
         M   = np.geomspace(self.M_min, 1e16, 100)
         HMF = self.hmf(M, z)
         N   = self._get_N0(z) * np.power(M / self.M0, self.eta)
@@ -179,15 +396,48 @@ class BaseL21LuminosityFunction:
     
     
     def _get_N0(self, z):
+
+        r"""
+        Evaluate the redshift-dependent halo-occupation normalization.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        
+        Raises
+        ------
+        NotImplementedError
+            Always raised by the base class.
+        """
         raise NotImplementedError("Implement a _get_N0 method, or use a derived Class")
     
     def hmf(self, M, z):
 
+        r"""
+        Evaluate the Tinker halo mass function.
+        
+        Parameters
+        ----------
+        M : array_like
+            Halo masses in :math:`M_\odot/h`.
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        pM : numpy.ndarray
+            Halo mass function returned by CCL.
+        """
         #Import within function (not module) so user can easily rewrite to remove CCL dependency
-        import pyccl as ccl
+        try:
+            import pyccl as ccl
+        except:
+            raise ImportError("Could not import pyccl. Either implement your own hmf routine or install ccl")
+        
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c = 0.251, Omega_b = 0.049, h = 0.7, sigma8 = 0.8, n_s = 0.96)
-            h         = 0.7
+            h         = ccl_cosmo.comso.param.h
 
         else:
             ccl_cosmo = self.ccl_cosmo
@@ -198,10 +448,28 @@ class BaseL21LuminosityFunction:
 
         return pM
     
+    
     def bias(self, M, z):
-
+        r"""
+        Evaluate the Tinker linear halo bias.
+        
+        Parameters
+        ----------
+        M : array_like
+            Halo masses in :math:`M_\odot/h`.
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        bM : numpy.ndarray
+            Linear halo bias.
+        """
         #Import within function (not module) so user can easily rewrite to remove CCL dependency
-        import pyccl as ccl
+        try:
+            import pyccl as ccl
+        except:
+            raise ImportError("Could not import pyccl. Either implement your own bias routine or install ccl")
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c = 0.251, Omega_b = 0.049, h = 0.7, sigma8 = 0.8, n_s = 0.96)
             h         = 0.7
@@ -217,7 +485,25 @@ class BaseL21LuminosityFunction:
     
     def comoving_distance_Mpc(self, z):
         
-        import pyccl as ccl
+
+        r"""
+        Compute the comoving radial distance in Mpc.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        distance : float or numpy.ndarray
+            Comoving radial distance in Mpc.
+        """
+        #Import within function (not module) so user can easily rewrite to remove CCL dependency
+        try:
+            import pyccl as ccl
+        except:
+            raise ImportError("Could not import pyccl. Either implement your own comoving distance routine or install ccl")
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c=0.251, Omega_b=0.049, h=0.7, sigma8=0.8, n_s=0.96)
         else:
@@ -228,7 +514,26 @@ class BaseL21LuminosityFunction:
 
     def Ez(self, z):
         
-        import pyccl as ccl
+
+        r"""
+        Evaluate the dimensionless expansion rate.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        Ez : float or numpy.ndarray
+            Dimensionless expansion rate :math:`H(z)/H_0`.
+        """
+        #Import within function (not module) so user can easily rewrite to remove CCL dependency
+        try:
+            import pyccl as ccl
+        except:
+            raise ImportError("Could not import pyccl. Either implement your own Ez routine or install ccl")
+        
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c=0.251, Omega_b=0.049, h=0.7, sigma8=0.8, n_s=0.96)
         else:
@@ -239,6 +544,20 @@ class BaseL21LuminosityFunction:
 
     def dVdz_dOmega(self, z):
 
+
+        r"""
+        Compute the differential comoving volume per redshift and solid angle.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        volume_element : float or numpy.ndarray
+            Differential comoving volume per redshift and solid angle.
+        """
         c_km_s = 299792.458
         h      = self.ccl_cosmo.cosmo.params.h if self.ccl_cosmo is not None else 0.7
         H0     = 100.0 * h
@@ -249,6 +568,24 @@ class BaseL21LuminosityFunction:
 
     def L151_from_S(self, S_Jy, z, nu_obs_Hz):
         
+
+        r"""
+        Convert observed flux density to rest-frame 151 MHz luminosity.
+        
+        Parameters
+        ----------
+        S_Jy : float or array_like
+            Observed flux density in Jy.
+        z : float or array_like
+            Source redshift.
+        nu_obs_Hz : float
+            Observing frequency in Hz.
+        
+        Returns
+        -------
+        L151 : float or numpy.ndarray
+            Rest-frame 151 MHz spectral luminosity.
+        """
         DM_m     = self.comoving_distance_Mpc(z) * Mpc_to_m
         kcorr    = ((1.0 + z) * nu_obs_Hz / self.model_frequency)**0.8
         
@@ -256,30 +593,92 @@ class BaseL21LuminosityFunction:
     
     def LuminosityToS(self, L, z):
         
+
+        r"""
+        Convert spectral luminosity to observed flux density.
+        
+        Parameters
+        ----------
+        L : array_like
+            Spectral luminosity.
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        S_Jy : float or numpy.ndarray
+            Observed flux density in Jy.
+        """
         DM_m     = self.comoving_distance_Mpc(z) * Mpc_to_m
         return L / (4.0 * np.pi * DM_m**2 * (1.0 + z)) / Jy_to_SI
     
     def SToLuminosity(self, S_Jy, z):
         
+
+        r"""
+        Convert observed flux density to spectral luminosity.
+        
+        Parameters
+        ----------
+        S_Jy : float or array_like
+            Observed flux density in Jy.
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        L : float or numpy.ndarray
+            Spectral luminosity.
+        """
         DM_m     = self.comoving_distance_Mpc(z) * Mpc_to_m
         return S_Jy * (4.0 * np.pi * DM_m**2 * (1.0 + z)) * Jy_to_SI
 
     def dNdSdOmega(self, S_Jy, nu_obs_Hz, zmin=0.0, zmax=4.0, nz=100):
-        z = np.linspace(zmin, zmax, nz)
+
+        r"""
+        Compute differential source counts per flux and solid angle.
+        
+        Parameters
+        ----------
+        S_Jy : float or array_like
+            Observed flux density in Jy.
+        nu_obs_Hz : float
+            Observing frequency in Hz.
+        zmin : float, optional
+            Lower redshift integration limit.
+        zmax : float, optional
+            Upper redshift integration limit.
+        nz : int, optional
+            Number of redshift samples.
+        
+        Returns
+        -------
+        counts : float or numpy.ndarray
+            Differential source counts per flux and solid angle.
+        """
+        z   = np.linspace(zmin, zmax, nz)
         out = np.zeros_like(np.atleast_1d(S_Jy), dtype=float)
 
         for i, S in enumerate(np.atleast_1d(S_Jy)):
+            
             L151 = self.L151_from_S(S, z, nu_obs_Hz)
-            phi = np.array([self.evaluate(L151[j], z[j]) for j in range(len(z))])
-            jac = 1.0 / (S * np.log(10.0))
+            phi  = np.array([self.evaluate(L151[j], z[j]) for j in range(len(z))])
+            jac  = 1.0 / (S * np.log(10.0))
+            
             integrand = self.dVdz_dOmega(z) * phi * jac
-            out[i] = np.trapz(integrand, z)
+            out[i]    = np.trapz(integrand, z)
 
         return out if np.ndim(S_Jy) else out[0]
 
         
     
-class L21RadioFRILuminosityFunction(BaseL21LuminosityFunction):
+class L21FRILuminosity(BaseL21Luminosity):
+
+    r"""
+    Li et al. radio luminosity-function model for FRI sources.
+    
+    This class supplies the FRI parameters used by the base model.
+    """
     Lstar = np.power(10, 24.0)
     m     = -1.55
     n     = 0.0
@@ -295,10 +694,30 @@ class L21RadioFRILuminosityFunction(BaseL21LuminosityFunction):
     gamma = 6
     Lmin  = 2.5e23
 
-    def _get_N0(self, z): return self.N0 * np.power(1 + min(z, self.zp), self.delta)
+    def _get_N0(self, z): 
+        r"""
+        Evaluate the FRI halo-occupation normalization.
+
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+
+        Returns
+        -------
+        N0_z : float
+            Redshift-dependent FRI occupation normalization.
+        """
+        return self.N0 * np.power(1 + min(z, self.zp), self.delta)
 
 
-class L21RadioFRIILuminosityFunction(BaseL21LuminosityFunction):
+class L21FRIILuminosity(BaseL21Luminosity):
+
+    r"""
+    Li et al. radio luminosity-function model for FRII sources.
+    
+    This class supplies the FRII parameters used by the base model.
+    """
     Lstar = np.power(10, 27.5)
     m     = -1.6
     n     = -0.65
@@ -317,6 +736,20 @@ class L21RadioFRIILuminosityFunction(BaseL21LuminosityFunction):
 
     def _get_N0(self, z): 
         
+
+        r"""
+        Evaluate the FRII halo-occupation normalization.
+        
+        Parameters
+        ----------
+        z : float or array_like
+            Source redshift.
+        
+        Returns
+        -------
+        N : float
+            Redshift-dependent FRII occupation normalization.
+        """
         norm = np.exp(-np.power((0 - self.zp)/self.sigL, 2)/2)
 
         if z < self.zp:

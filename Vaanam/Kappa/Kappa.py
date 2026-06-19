@@ -13,14 +13,109 @@ __all__ = ['MakeKappaShells', 'MakeKappaBins', 'MakeMapFromCat']
 
 
 def kappa_prefactor(H0, om0, length_unit='Mpc'):
+    r"""
+    Compute the cosmological prefactor of the weak-lensing convergence kernel.
+
+    Parameters
+    ----------
+    H0 : astropy.units.Quantity
+        Hubble constant with units convertible to inverse time.
+    om0 : float
+        Present-day matter density parameter, :math:`\Omega_{\mathrm{m}}`.
+    length_unit : str, optional
+        Length unit used for the returned prefactor. The speed of light is
+        converted to ``length_unit`` per second.
+
+    Returns
+    -------
+    float
+        Convergence prefactor
+        :math:`3\Omega_{\mathrm{m}}H_0^2/(2c^2)` in inverse-square
+        ``length_unit``.
+    """
     bit_with_units = H0.to(u.s ** -1)/const.c.to(str(length_unit + '/s'))
 
     return (3/2 * om0 * bit_with_units * bit_with_units).value
 
 
 class MakeKappaShells(BaseMemmapParallel):
+    r"""
+    Generate curved-sky weak-lensing convergence shells from density shells.
+
+    The convergence for each source shell is obtained by integrating all
+    foreground density shells against the discrete lensing-efficiency kernel.
+    Independent source shells are processed in parallel using a temporary
+    memory-mapped copy of the input density shells.
+
+    Parameters
+    ----------
+    OmegaM : float
+        Present-day matter density parameter, :math:`\Omega_{\mathrm{m}}`.
+    h : float
+        Dimensionless Hubble parameter, defined through
+        :math:`H_0 = 100h\,\mathrm{km\,s^{-1}\,Mpc^{-1}}`.
+    w0 : float
+        Present-day dark-energy equation-of-state parameter.
+    wa : float
+        Evolution parameter in the CPL dark-energy equation of state,
+        :math:`w(a) = w_0 + w_a(1-a)`.
+    z_bin_edges : array_like
+        Redshift edges defining the radial density shells.
+    n_jobs : int, optional
+        Number of parallel workers. A value of ``-1`` uses all available CPUs.
+    tmp_path : str, optional
+        Directory used to store temporary memory-mapped arrays.
+    max_nbytes : int or str, optional
+        Size threshold above which arrays are memory mapped by joblib.
+    verbose : int, optional
+        Verbosity level passed to the parallel executor.
+
+    Attributes
+    ----------
+    cosmo_fiducial : astropy.cosmology.Flatw0waCDM
+        Fiducial cosmology used to convert redshift into comoving distance.
+    comoving_edges : numpy.ndarray
+        Comoving radial positions of the shell edges, in Mpc.
+    z_center : numpy.ndarray
+        Redshifts associated with the inner radial boundaries of the shells.
+    kappa_pref_evaluated : float
+        Cosmological prefactor of the convergence kernel, in
+        :math:`\mathrm{Mpc}^{-2}`.
+    """
 
     def __init__(self, OmegaM, h, w0, wa, z_bin_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+        r"""
+        Initialize the convergence-shell generator.
+
+        This constructs the fiducial cosmology, converts the supplied redshift
+        edges to comoving distances, assigns each shell the redshift of its
+        inner radial boundary, and precomputes the cosmological convergence
+        prefactor.
+
+        Parameters
+        ----------
+        OmegaM : float
+            Present-day matter density parameter,
+            :math:`\Omega_{\mathrm{m}}`.
+        h : float
+            Dimensionless Hubble parameter.
+        w0 : float
+            Present-day dark-energy equation-of-state parameter.
+        wa : float
+            Evolution parameter of the CPL dark-energy equation of state.
+        z_bin_edges : array_like
+            Redshift edges defining the density shells. The expected number of
+            shells is ``len(z_bin_edges) - 1``.
+        n_jobs : int, optional
+            Number of parallel workers. A value of ``-1`` uses all available
+            CPUs.
+        tmp_path : str, optional
+            Directory used for temporary memory-mapped arrays.
+        max_nbytes : int or str, optional
+            Size threshold above which arrays are memory mapped by joblib.
+        verbose : int, optional
+            Verbosity level passed to the parallel executor.
+        """
 
         self.cosmo_fiducial = Flatw0waCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
         self.z_bin_edges    = z_bin_edges
@@ -43,12 +138,48 @@ class MakeKappaShells(BaseMemmapParallel):
         
         
     def process(self, density_shells):
+        r"""
+        Integrate density shells into cumulative convergence shells.
+
+        For each source-shell index :math:`i`, all density shells from the
+        observer through that source distance are summed using the discretized
+        lensing kernel
+
+        .. math::
+
+            \kappa_i(\hat{\mathbf{n}}) =
+            \frac{3\Omega_{\mathrm{m}}H_0^2}{2c^2}
+            \sum_{j \leq i} \Delta\chi_j
+            \frac{\chi_j(\chi_{s,i}-\chi_j)}
+            {\chi_{s,i}a_j}
+            \delta_j(\hat{\mathbf{n}}).
+
+        Parameters
+        ----------
+        density_shells : array_like
+            Matter-density contrast shells with shape ``(n_shells, ...)``. The
+            first axis must follow the ordering of ``self.comoving_edges``.
+
+        Returns
+        -------
+        kappa : numpy.ndarray
+            Cumulative convergence shells with the same shape as
+            ``density_shells``. Entry ``i`` corresponds to sources at the outer
+            radial boundary of shell ``i``.
+
+        Notes
+        -----
+        The input array is written to a temporary ``.npy`` file in
+        ``self.tmp_path`` and loaded with memory mapping by each worker. The
+        temporary file is removed after processing.
+        """
         
         shape = density_shells.shape
         path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
         np.save(path, density_shells); del density_shells; gc.collect()
 
         def single_run(i):
+            r"""Compute one cumulative convergence shell."""
             
             tmp_edges       = self.comoving_edges[:i + 2] #Select up to index i and then one more
             dr_array        = tmp_edges[1:] - tmp_edges[:-1]
@@ -87,15 +218,84 @@ class MakeKappaShells(BaseMemmapParallel):
     
 
 class MakeKappaBins(MakeTomographicBins):
+    r"""
+    Combine convergence shells into source-redshift tomographic bins.
+
+    This class uses the binning machinery implemented by
+    :class:`MakeTomographicBins` without changing its weighting or projection
+    behavior.
+    """
 
     def process(self, kappa_shells):
+        r"""
+        Project convergence shells into configured tomographic bins.
+
+        Parameters
+        ----------
+        kappa_shells : array_like
+            Convergence shells to be combined by the parent tomographic-binning
+            implementation.
+
+        Returns
+        -------
+        array_like
+            Tomographically binned convergence maps returned by
+            :meth:`MakeTomographicBins.process`.
+        """
 
         return super().process(kappa_shells)
 
 
 class MakeMapFromCat(object):
+    r"""
+    Pixelize a curved-sky galaxy-shape catalog into HEALPix maps.
+
+    Catalog positions are assigned to HEALPix pixels and their ellipticity
+    components are averaged using optional per-object weights. Randomly rotated
+    shape maps can be generated for shape-noise realizations.
+
+    Parameters
+    ----------
+    ra : array_like
+        Right ascension or longitude of each object, in degrees.
+    dec : array_like
+        Declination or latitude of each object, in degrees.
+    e1, e2 : array_like
+        Ellipticity components for each object.
+    w : array_like, optional
+        Per-object weights. Equal weights are used when ``None``.
+    NSIDE : int, optional
+        HEALPix resolution parameter.
+
+    Attributes
+    ----------
+    pix : numpy.ndarray
+        HEALPix pixel index of each catalog object.
+    unique_pix : numpy.ndarray
+        Pixel indices containing at least one catalog object.
+    n_map : numpy.ndarray
+        Weighted number-count map.
+    mask_sims : numpy.ndarray
+        Boolean mask selecting pixels with nonzero total weight.
+    """
 
     def __init__(self, ra, dec, e1, e2, w = None, NSIDE = 1024):
+        r"""
+        Initialize the catalog pixelization and weighted-count map.
+
+        Parameters
+        ----------
+        ra : array_like
+            Right ascension or longitude of each object, in degrees.
+        dec : array_like
+            Declination or latitude of each object, in degrees.
+        e1, e2 : array_like
+            Ellipticity components for each object.
+        w : array_like, optional
+            Per-object weights. When ``None``, all objects receive unit weight.
+        NSIDE : int, optional
+            HEALPix resolution parameter.
+        """
 
         self.NSIDE = NSIDE
         self.pix = hp.ang2pix(self.NSIDE, ra, dec, lonlat = True)
@@ -119,6 +319,24 @@ class MakeMapFromCat(object):
 
 
     def process(self, seed, norand = False):
+        r"""
+        Construct weighted HEALPix maps of the ellipticity components.
+
+        Parameters
+        ----------
+        seed : int or array_like
+            Seed passed to :func:`numpy.random.default_rng` when generating a
+            random rotation for each object.
+        norand : bool, optional
+            If ``True``, pixelize the original ellipticities without random
+            rotations.
+
+        Returns
+        -------
+        e1_map, e2_map : numpy.ndarray
+            Weighted mean ellipticity maps. Pixels without catalog objects are
+            set to zero.
+        """
         
         e1_map    = np.zeros(hp.nside2npix(self.NSIDE))
         e2_map    = np.zeros(hp.nside2npix(self.NSIDE))
