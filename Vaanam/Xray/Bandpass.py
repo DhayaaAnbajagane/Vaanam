@@ -99,7 +99,8 @@ class eROSITAResponseMatrix(ROSATResponseMatrix):
 class EffectiveArea:
 
     def __init__(self):
-        raise NotImplementedError("We have not yet setup the Effective Area model")
+        raise NotImplementedError("We have not yet setup the Effective Area model. "
+                                  "In ROSAT/eROSITA models, it is contained in the Response Matrix.")
 
 
 
