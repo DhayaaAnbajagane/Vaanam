@@ -2,10 +2,10 @@ import numpy as np
 from scipy import interpolate
 from .constants import c, h, k, Tcmb
 
-__all__ = ['SED', 'Uniform', 'BlackBody', 'convert_B_to_deltaT', 
+__all__ = ['BaseSED', 'Uniform', 'BlackBody', 'convert_B_to_deltaT', 
            'dBdT', 'PowerLaw', 'ModifiedBlackBody', 'tSZ']
 
-class SED:
+class BaseSED:
 
     r"""
     Represent a spectral energy distribution.
@@ -78,7 +78,7 @@ class SED:
         
         New = self.__class__(**{k:v for k, v in vars(self).items() if not callable(v)})
 
-        if isinstance(other, SED):
+        if isinstance(other, BaseSED):
             New.eval = lambda nu : self.eval(nu) * other.eval(nu)
         else:
             New.eval = lambda nu : self.eval(nu) * other
@@ -103,7 +103,7 @@ class SED:
 
         New = self.__class__(**{k:v for k, v in vars(self).items() if not callable(v)})
         
-        if isinstance(other, SED):
+        if isinstance(other, BaseSED):
             New.eval = lambda nu : self.eval(nu) / other.eval(nu)
         else:
             New.eval = lambda nu : self.eval(nu) / other
@@ -131,7 +131,7 @@ class SED:
 
         New = self.__class__(**{k:v for k, v in vars(self).items() if not callable(v)})
         
-        if isinstance(other, SED):
+        if isinstance(other, BaseSED):
             New.eval = lambda nu : self.eval(nu) - other.eval(nu)
         else:
             New.eval = lambda nu : self.eval(nu) - other
@@ -139,7 +139,7 @@ class SED:
         return New
     
 
-class Uniform(SED):
+class Uniform(BaseSED):
 
     r"""
     Frequency-independent unit spectral response.
@@ -162,7 +162,7 @@ class Uniform(SED):
         return np.ones_like(nu)
 
     
-class BlackBody(SED):
+class BlackBody(BaseSED):
 
     r"""
     Planck blackbody spectral energy distribution.
@@ -270,7 +270,7 @@ class dBdT(BlackBody):
 
 
     
-class PowerLaw(SED):
+class PowerLaw(BaseSED):
 
     r"""
     Power-law SED expressed in CMB temperature units.
@@ -377,7 +377,7 @@ class ModifiedBlackBody(BlackBody):
         return nu**self.beta * convert_B_to_deltaT(nu)
 
 
-class tSZ(SED):
+class tSZ(BaseSED):
 
     r"""
     Nonrelativistic thermal Sunyaev-Zel'dovich spectral response.

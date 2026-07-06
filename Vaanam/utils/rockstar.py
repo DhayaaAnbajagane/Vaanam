@@ -283,14 +283,14 @@ def process_rockstar_halos(
         positions in ``save_cols`` are left untouched. The added ``M`` field is
         in ``Msun``. The added ``x``, ``y``, and ``z`` fields copy the Rockstar
         positions, so for the standard Rockstar header they remain in comoving
-        ``Mpc / h``.
+        ``Mpc``.
 
     Notes
     -----
     The Rockstar header in the question states:
 
     * Masses are in ``Msun / h``.
-    * Positions are in comoving ``Mpc / h``.
+    * Positions are in comoving ``Mpc``.
 
     Therefore only the added ``M`` field is converted here, as requested. If you
     want physical-Mpc position aliases instead, divide the returned ``x``, ``y``,

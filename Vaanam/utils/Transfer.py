@@ -137,7 +137,7 @@ class TransferMap(BaseMemmapParallel):
     """
 
 
-    def __init__(self, TransferFunc, OmegaM, h, w0, z_bin_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):    
+    def __init__(self, TransferFunc, OmegaM, h, w0, wa, z_bin_edges, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):    
 
         r"""
         Initialize the harmonic-space transfer-map operator.

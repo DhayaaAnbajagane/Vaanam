@@ -1,13 +1,13 @@
 import numpy as np
 import healpy as hp
 from scipy import interpolate
-from astropy.cosmology import FlatwCDM
+from astropy.cosmology import Flatw0waCDM
 from astropy import units as u
 import joblib, os, gc
 from tqdm import tqdm
 
 from .Bandpass import EnergyBandPass
-from ..utils import MakeTomographicBins, BaseMemmapParallel, poisson_sample_fast, keyed_uniform
+from ..utils   import BaseMemmapParallel, poisson_sample_fast, keyed_uniform
 
 Mpc2cm   = 3.085677581491367e+22 * 1e2
 kev2ergs = 1.60218e-9
@@ -17,12 +17,12 @@ def zeta(z): return z
 
 class MakeAGNCountRate(BaseMemmapParallel):
 
-    def __init__(self, RhoEmission, OmegaM, h, w0, z_bin_edges, b_AGN = 1, 
+    def __init__(self, RhoEmission, OmegaM, h, w0, wa, z_bin_edges, b_AGN = 1, 
                  seed = None, L_min = 1e37, L_max = 1e50, nL = 100, method_swap_threshold = 30,
                  mask_threshold = np.inf, use_abundance_match = False,
                  n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
-        self.cosmo_fiducial = FlatwCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0)
+        self.cosmo_fiducial = Flatw0waCDM(H0= h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
         self.z_bin_edges    = z_bin_edges
         self.b_AGN          = b_AGN
         self.RhoEmission    = RhoEmission
@@ -46,35 +46,16 @@ class MakeAGNCountRate(BaseMemmapParallel):
         #instead of a catalog-based one
         self.method_swap_threshold = method_swap_threshold
 
-        #Should we abundance match the Lx samples using the local density
+        #Should we abundance match the Lx samples using the local density?
         self.use_abundance_match   = use_abundance_match
-
 
         self.L_min = L_min
         self.L_max = L_max
         self.nL    = nL
 
         super().__init__(n_jobs, tmp_path, max_nbytes, verbose)
-        
-        
-    def _process_nopoisson(self, density_shells):
-        
-        shape = density_shells.shape
-        path  = self.tmp_path + '/tmp_shells_%d.npy' % np.random.randint(2**60)
-        np.save(path, density_shells); del density_shells; gc.collect()
-
-        AGN_prefactor = self.RhoEmission.evaluate(self.z_center) * self.delta_chi
-        A = 0
-        d = np.load(path, mmap_mode = 'r')
-        for i in range(shape[0]):
-            A += 1/(4*np.pi) * AGN_prefactor[i]*(1 + self.b_AGN*d[i]) #AGN factor already contains the comoving dchi term
-
-        #Cleanup tmpfile after use is done
-        os.remove(path)
-
-        return A
-
-
+    
+    
     def process(self, density_shells):
         
         shape = density_shells.shape
@@ -166,7 +147,7 @@ class MakeAGNCountRate(BaseMemmapParallel):
 
                             if self.use_abundance_match:
                                 #Abundance match so higher luminosity appears in higher density regions
-                                pass
+                                raise NotImplemented("use_abundance_match = True, but abundance matching is not implemented")
                             
                             rhoL += np.bincount(hpix[msk], weights = Lrvs[msk], minlength = Nobs.size) * Normfactor * UnitFactor
 
