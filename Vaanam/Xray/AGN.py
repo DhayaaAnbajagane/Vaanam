@@ -14,7 +14,6 @@ kev2ergs = 1.60218e-9
 
 def zeta(z): return z
 
-
 class MakeAGNCountRate(BaseMemmapParallel):
 
     def __init__(self, RhoEmission, OmegaM, h, w0, wa, z_bin_edges, b_AGN = 1, 
