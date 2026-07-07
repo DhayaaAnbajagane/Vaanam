@@ -13,15 +13,15 @@
 
 ## Overview
 
-`Vaanam` (_pronounced "Vaa-num", named after the Tamil word for sky_) is a codebase for producing mock skies from simulations.
+`Vaanam` (_pronounced "Vaa-num", named after the Tamil word for sky_) is a codebase for producing mock skies from simulations. The first two symbols in the logo are the letters for "Vaa", and not the greek symbol for pi.
 
 
 ## Features
 
-- **Baryonification & Painting**: Modify density fields from N-body simulations and/or paint any field that has a halo profile associated with it
+- **Mock skies**: Generate lensing, millimeter-wave, and X-ray observables from simulations
 
 
-- **Maps, grids, and snapshots**: Work directly with 2D fields (eg. HealPix maps or 2D grids) but can also use 3D grids or full particle snapshots
+- **Particles and catalogs**: Work directly with particle catalogs to create lightcones, or similarly work with halo catalogs to generate lightcones or produce other fields.
 
 
 - **Parallelized**: All map-making steps are parallelized under joblib
