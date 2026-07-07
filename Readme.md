@@ -14,3 +14,87 @@
 ## Overview
 
 `Vaanam` (_pronounced "Vaa-num", named after the Tamil word for sky_) is a codebase for producing mock skies from simulations.
+
+
+## Features
+
+- **Baryonification & Painting**: Modify density fields from N-body simulations and/or paint any field that has a halo profile associated with it
+
+
+- **Maps, grids, and snapshots**: Work directly with 2D fields (eg. HealPix maps or 2D grids) but can also use 3D grids or full particle snapshots
+
+
+- **Parallelized**: All map-making steps are parallelized under joblib
+
+
+A detailed documentation is available at [readthedocs](https://Vaanam.readthedocs.io/en/latest).
+
+## Environment
+
+The ```Vaanam``` pipeline is designed to have minimal dependencies on external packages. The ```environment.yaml``` file can be used to create an environment that contains all necessary packages prior to your installation. We only specify one hard version requirements, which is  ```numpy==1.*```, to avoid API-breaking changes.
+
+
+## Installation
+
+The package can be installed directly from source, by running the following command:
+
+```bash
+pip install git+https://github.com/DhayaaAnbajagane/Vaanam.git
+```
+
+or alternatively you can download the repo yourself and set it up,
+
+```bash
+git clone https://github.com/DhayaaAnbajagane/Vaanam.git
+cd Vaanam
+pip install -e .
+```
+
+The latter will keep the source files in the location you git cloned from, and is useful if you are developing on the pipeline and are making frequent edits to it.
+
+
+## Quickstart
+
+```python
+import Vaanam as vnm
+
+#Make convergence shells from density shells
+d      = ... #Load density shell
+Runner = vnm.Kappa.MakeKappaShells(Om, h, w0, wa = 0.0, z_bin_edges = z_bin_edges, 
+                                   n_jobs = 24, max_nbytes = None)
+kappa  = Runner.process(d)
+
+#Make convergence bins according to the provided n_of_z.
+#z_in_center is the redshift of the n_of_z, while z_bin_edges
+#are the edges of the kappa shells being provided.
+Runner = vnm.Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges, NSIDE = ...)
+kbin   = Runner.process(kappa)
+```
+
+See the ```/examples``` folder for more notebooks demonstrating how to use the code for different applications. Many examples rely on inputs from other public simulation suites, which you would need to download. See the notebooks for more details.
+
+## Attribution
+
+If you use this code or derivatives of it, please cite [Anbajagane 2026](https://arxiv.org/abs/2409.03822).
+
+```bibtex
+@ARTICLE{Anbajagane:2026:Vaanam,
+       author = {{Anbajagane}, Dhayaa},
+        title = "{Primordial physics in the Nonlinear Universe}",
+      journal = {arXiv e-prints},
+     keywords = {Astrophysics - Cosmology and Nongalactic Astrophysics, Astrophysics - Astrophysics of Galaxies},
+         year = 2026,
+        month = sep,
+          eid = {arXiv:2409.03822},
+        pages = {arXiv:2409.03822},
+archivePrefix = {arXiv},
+       eprint = {2409.03822},
+ primaryClass = {astro-ph.CO},
+       adsurl = {https://ui.adsabs.harvard.edu/abs/2024arXiv240903822A},
+      adsnote = {Provided by the SAO/NASA Astrophysics Data System}
+}
+```
+
+## Contact
+
+Please contact Dhayaa Anbajagane (dhayaacosmo at gmail dot com) for any questions on the pipeline (or bugs that you find!)
