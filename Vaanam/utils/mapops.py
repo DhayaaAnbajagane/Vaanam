@@ -10,6 +10,37 @@ __all__ = ['RotateMaps', 'rotate_like_des', 'rotate_map', 'MakeGaussMaps']
 
 class RotateMaps(BaseMemmapParallel):
 
+    r"""
+    Generate multiple rotated realizations of a collection of sky maps.
+
+    A user-supplied rotation function is evaluated independently for each
+    requested rotation index using the parallel memory-mapping configuration
+    inherited from :class:`BaseMemmapParallel`.
+
+    Parameters
+    ----------
+    rotator : callable
+        Function with signature ``rotator(shells, rotation_index)``.
+    Nrots : int
+        Number of rotated map sets to generate.
+    n_jobs : int, optional
+        Number of parallel workers. A value of ``-1`` uses all available CPUs.
+    tmp_path : str, optional
+        Directory used by joblib for temporary memory-mapped arrays.
+    max_nbytes : int or str, optional
+        Size threshold above which joblib memory maps arrays.
+    verbose : int, optional
+        Verbosity level passed to joblib.
+
+    Attributes
+    ----------
+    rotator : callable
+        Rotation function applied to the input maps.
+    Nrots : int
+        Number of requested rotations.
+    """
+
+
     def __init__(self, rotator, Nrots, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         '''
@@ -26,6 +57,22 @@ class RotateMaps(BaseMemmapParallel):
 
     def process(self, shells):
 
+        r"""
+        Apply the configured rotation function for every rotation index.
+
+        Parameters
+        ----------
+        shells : array_like
+            Input maps with shape ``(n_maps, n_pixels)``.
+
+        Returns
+        -------
+        rot_maps : numpy.ndarray
+            Rotated maps with shape ``(Nrots, n_maps, n_pixels)`` and
+            ``float32`` dtype.
+        """
+
+
         def single_run(i):
 
             return i, self.rotator(shells, i)
@@ -39,6 +86,34 @@ class RotateMaps(BaseMemmapParallel):
         return rot_maps
     
 def rotate_map(maps, rot_angles, nside, flip=False):
+
+    r"""
+    Rotate full-sky HEALPix maps by remapping pixel indices.
+
+    Parameters
+    ----------
+    maps : array_like
+        HEALPix maps with shape ``(n_maps, n_pixels)``.
+    rot_angles : array_like
+        Euler rotation angles passed to :class:`healpy.rotator.Rotator`, in
+        degrees.
+    nside : int
+        HEALPix resolution parameter of the maps.
+    flip : bool, optional
+        If ``True``, additionally reflect the transformed colatitude through
+        :math:`\theta \rightarrow \pi - \theta`.
+
+    Returns
+    -------
+    rot_map : numpy.ndarray
+        Rotated maps with the same shape and dtype as ``maps``.
+
+    Notes
+    -----
+    The operation uses nearest-pixel reassignment rather than harmonic-space
+    interpolation.
+    """
+
     
     alpha, delta = hp.pix2ang(nside, np.arange(maps.shape[1]))
     rot = hp.rotator.Rotator(rot=rot_angles, deg=True)
@@ -52,6 +127,24 @@ def rotate_map(maps, rot_angles, nside, flip=False):
     return rot_map
 
 def rotate_like_des(maps, rot_number):
+
+    r"""
+    Apply one of four predefined rotations used for DES-like sky coverage.
+
+    Parameters
+    ----------
+    maps : array_like
+        HEALPix maps with shape ``(n_maps, n_pixels)``.
+    rot_number : int
+        Rotation selector. Supported values are ``0``, ``1``, ``2``, and
+        ``3``. A value of ``0`` leaves the maps unchanged.
+
+    Returns
+    -------
+    maps : numpy.ndarray
+        Maps after applying the selected rotation.
+    """
+
     
     NSIDE = hp.npix2nside(maps.shape[1])
 
@@ -69,7 +162,62 @@ def rotate_like_des(maps, rot_number):
 
 class MakeGaussMaps:
 
+    r"""
+    Generate correlated or independent Gaussian HEALPix random fields.
+
+    The angular power spectra are factorized multipole by multipole to mix
+    independent complex Gaussian harmonic modes into fields with the desired
+    auto- and cross-spectra.
+
+    Parameters
+    ----------
+    Cls : array_like
+        For correlated fields, an array with shape
+        ``(n_maps, n_maps, n_ell)``. For independent fields, an array with
+        shape ``(n_maps, n_ell)``.
+    NSIDE : int
+        HEALPix resolution parameter of the output maps.
+    seed : int
+        Random-number seed.
+    correlated : bool, optional
+        Whether ``Cls`` contains a full cross-spectrum matrix.
+    lmax : int, optional
+        Maximum synthesis multipole. Defaults to ``2 * NSIDE``.
+
+    Attributes
+    ----------
+    Cls : numpy.ndarray
+        Full matrix of auto- and cross-spectra.
+    Nmaps : int
+        Number of Gaussian fields.
+    NSIDE : int
+        HEALPix resolution parameter.
+    lmax : int
+        Maximum synthesis multipole.
+    seed : int
+        Random-number seed.
+    """
+
+
     def __init__(self, Cls, NSIDE, seed, correlated = False, lmax = None):
+
+        r"""
+        Initialize the Gaussian-map generator.
+
+        Parameters
+        ----------
+        Cls : array_like
+            Auto-spectra or a full matrix of auto- and cross-spectra.
+        NSIDE : int
+            HEALPix resolution parameter of the output maps.
+        seed : int
+            Seed for the Gaussian random modes.
+        correlated : bool, optional
+            Interpret ``Cls`` as a full cross-spectrum matrix when ``True``.
+        lmax : int, optional
+            Maximum multipole. Defaults to ``2 * NSIDE``.
+        """
+
 
         if correlated == True:
             assert len(Cls.shape) == 3, "Need to provide matrix of Cls if you want correlations"
@@ -89,6 +237,23 @@ class MakeGaussMaps:
         if lmax is None: print(f"lmax not provided, defaulting to 2NSIDE = {2*NSIDE}")
 
     def go(self):
+
+        r"""
+        Draw Gaussian harmonic coefficients and synthesize the sky maps.
+
+        Returns
+        -------
+        maps : numpy.ndarray
+            Gaussian HEALPix maps with shape
+            ``(self.Nmaps, hp.nside2npix(self.NSIDE))``.
+
+        Notes
+        -----
+        The generated complex modes are explicitly centered and normalized
+        before being mixed. The imaginary component of every :math:`m=0` mode
+        is removed to satisfy the reality condition.
+        """
+
 
         alms_size = hp.sphtfunc.Alm.getsize(lmax = self.NSIDE)
 

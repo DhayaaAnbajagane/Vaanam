@@ -1,5 +1,100 @@
-# MapMaker 
+<p>&nbsp;</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/source/LOGO_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/source/LOGO_light.png">
+  <img alt="Logo" src="docs/source/LOGO_dark.png" title="Logo">
+</picture>
+<p>&nbsp;</p>
+<p>&nbsp;</p>
+
+[![License](https://img.shields.io/badge/license-GPL-blue.svg)](LICENSE)
+[![Python Version](https://img.shields.io/badge/python-3.6%2B-blue.svg)](https://www.python.org/downloads/)
+[![Documentation Status](https://img.shields.io/readthedocs/aarambam?color=blue)](https://aarambam.readthedocs.io/en/latest)
+
+## Overview
+
+`Vaanam` (_pronounced "Vaa-num", named after the Tamil word for sky_) is a codebase for producing mock skies from simulations. The first two symbols in the logo are the letters for "Vaa", and not the greek symbol for pi.
 
 
-Bunch of routines to make kappa maps from density shells. Has code for parallelizing this, and for including IA, source clustering, reduced shear etc.
-Also has routines to make halo lightcones from 3D snapshots, halo density fields, HOD prescriptions etc.
+## Features
+
+- **Mock skies**: Generate lensing, millimeter-wave, and X-ray observables from simulations
+
+
+- **Particles and catalogs**: Work directly with particle catalogs to create lightcones, or similarly work with halo catalogs to generate lightcones or produce other fields.
+
+
+- **Parallelized**: All map-making steps are parallelized under joblib
+
+
+A detailed documentation is available at [readthedocs](https://Vaanam.readthedocs.io/en/latest).
+
+## Environment
+
+The ```Vaanam``` pipeline is designed to have minimal dependencies on external packages. The ```environment.yaml``` file can be used to create an environment that contains all necessary packages prior to your installation. We only specify one hard version requirements, which is  ```numpy==1.*```, to avoid API-breaking changes.
+
+
+## Installation
+
+The package can be installed directly from source, by running the following command:
+
+```bash
+pip install git+https://github.com/DhayaaAnbajagane/Vaanam.git
+```
+
+or alternatively you can download the repo yourself and set it up,
+
+```bash
+git clone https://github.com/DhayaaAnbajagane/Vaanam.git
+cd Vaanam
+pip install -e .
+```
+
+The latter will keep the source files in the location you git cloned from, and is useful if you are developing on the pipeline and are making frequent edits to it.
+
+
+## Quickstart
+
+```python
+import Vaanam as vnm
+
+#Make convergence shells from density shells
+d      = ... #Load density shell
+Runner = vnm.Kappa.MakeKappaShells(Om, h, w0, wa = 0.0, z_bin_edges = z_bin_edges, 
+                                   n_jobs = 24, max_nbytes = None)
+kappa  = Runner.process(d)
+
+#Make convergence bins according to the provided n_of_z.
+#z_in_center is the redshift of the n_of_z, while z_bin_edges
+#are the edges of the kappa shells being provided.
+Runner = vnm.Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges, NSIDE = ...)
+kbin   = Runner.process(kappa)
+```
+
+See the ```/examples``` folder for more notebooks demonstrating how to use the code for different applications. Many examples rely on inputs from other public simulation suites, which you would need to download. See the notebooks for more details.
+
+## Attribution
+
+If you use this code or derivatives of it, please cite [Anbajagane 2026](https://arxiv.org/abs/2409.03822).
+
+```bibtex
+@ARTICLE{Anbajagane:2026:Vaanam,
+       author = {{Anbajagane}, Dhayaa},
+        title = "{Primordial physics in the Nonlinear Universe}",
+      journal = {arXiv e-prints},
+     keywords = {Astrophysics - Cosmology and Nongalactic Astrophysics, Astrophysics - Astrophysics of Galaxies},
+         year = 2026,
+        month = sep,
+          eid = {arXiv:2409.03822},
+        pages = {arXiv:2409.03822},
+archivePrefix = {arXiv},
+       eprint = {2409.03822},
+ primaryClass = {astro-ph.CO},
+       adsurl = {https://ui.adsabs.harvard.edu/abs/2024arXiv240903822A},
+      adsnote = {Provided by the SAO/NASA Astrophysics Data System}
+}
+```
+
+## Contact
+
+Please contact Dhayaa Anbajagane (dhayaacosmo at gmail dot com) for any questions on the pipeline (or bugs that you find!)

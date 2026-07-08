@@ -3,27 +3,117 @@ import healpy as hp
 from scipy import linalg
 
 from .constants import Tcmb
-from .Beam import DeconvolvedComponent
+from .Beam import DeconvolvedComponent, UnitBeam
 from .Noise import NoiseComponent
 from .SED import tSZ
 
+__all__ = ['BaseILC', 'MinVarILC', 'MVtSZMaker']
+
 class BaseILC:
 
+    r"""
+    Base class for harmonic-space internal linear combination methods.
+    
+    Parameters
+    ----------
+    Beam : object
+        Chromatic beam model defining the observing bands.
+    Components : sequence
+        Sky and noise components contributing to the multifrequency
+        covariance.
+    lmax : int
+        Maximum multipole used by the covariance and map filtering.
+    frequencies : array_like
+        Observing frequencies in Hz.
+    """
+
     def __init__(self, Beam, Components, lmax, frequencies):
+
+        r"""
+        Initialize the multifrequency component and beam model.
+        
+        Parameters
+        ----------
+        Beam : object
+            Instrument beam model.
+        Components : sequence
+            Astrophysical and instrumental components.
+        lmax : int
+            Maximum harmonic multipole.
+        frequencies : array_like
+            Observing frequencies in Hz.
+        """
         
         self.Beam       = Beam
-        self.Components = [DeconvolvedComponent(c, Beam) for c in Components]
+        self.Components = [self._deconvolve_component(c, Beam) for c in Components]
+        self._OComp     = Components
         self.lmax       = lmax
         self.freq       = frequencies
 
         self.Nfreq      = len(self.freq)
         self.Ncomp      = len(self.Components)
 
+
+    def _deconvolve_component(self, c, Beam):
+
+        r"""
+        Wrap a component with the appropriate beam deconvolution.
+        
+        Parameters
+        ----------
+        c : object
+            Astrophysical or noise component.
+        Beam : object
+            Instrument beam model.
+        
+        Returns
+        -------
+        component : DeconvolvedComponent
+            Beam-deconvolved component wrapper. Astrophysical components
+            use a unit beam because they are not instrument-convolved at
+            this stage.
+        """
+
+        if isinstance(c, NoiseComponent):
+            return DeconvolvedComponent(c, Beam)
+        else:
+            return DeconvolvedComponent(c, UnitBeam)
+        
+
     def gen_weights(self, target_SED):
+
+        r"""
+        Generate multipole-dependent ILC weights.
+        
+        Parameters
+        ----------
+        target_SED : object
+            Spectral energy distribution of the component to preserve.
+        
+        Raises
+        ------
+        NotImplementedError
+            Always raised by the base class.
+        """
         raise NotImplementedError("You are using a Base Class which does not define gen_weights") 
     
     
     def gen_covariance(self):
+
+        r"""
+        Build the total multifrequency harmonic covariance.
+        
+        Returns
+        -------
+        Cov : numpy.ndarray
+            Covariance with shape
+            ``(n_frequency, n_frequency, lmax + 1)``.
+        
+        Notes
+        -----
+        Monopole and dipole entries remain zero because components are
+        evaluated only for :math:`\ell \geq 2`.
+        """
 
         assert self.Ncomp == len(self.Components), ("The number of components has changed from initialization."
                                                     "If you updated self.Components then update self.Ncomp as well")
@@ -41,6 +131,28 @@ class BaseILC:
 
     def go(self, Maps, **wgt_kwargs):
 
+        r"""
+        Apply ILC weights to multifrequency HEALPix maps.
+        
+        Parameters
+        ----------
+        Maps : array_like
+            Input maps with shape ``(n_frequency, n_pixel)``.
+        **wgt_kwargs
+            Arguments forwarded to :meth:`gen_weights`.
+        
+        Returns
+        -------
+        Maps : numpy.ndarray
+            Single component-separated HEALPix map.
+        
+        Raises
+        ------
+        AssertionError
+            If the number of input maps does not match the configured
+            frequencies or if ``lmax`` is too small for the map resolution.
+        """
+
         assert len(Maps) == self.Nfreq, f"Running ILC with {self.Nfreq} but only {len(Maps)} provided."
         NSIDE = hp.npix2nside(Maps.shape[1]); assert self.lmax >= 2*NSIDE, f"You must set lmax ({self.lmax}) >= NSIDE ({NSIDE})" 
         Maps  = [hp.map2alm(m, lmax = self.lmax, use_pixel_weights = True) for m in Maps] #Step 1: Map to alms
@@ -55,7 +167,30 @@ class BaseILC:
 
 class MinVarILC(BaseILC):
 
+    r"""
+    Minimum-variance internal linear combination estimator.
+    
+    The estimator preserves a target spectral energy distribution
+    while minimizing variance under the modeled multifrequency
+    covariance.
+    """
+
     def gen_weights(self, target_SED):
+
+        r"""
+        Compute minimum-variance weights for a target SED.
+        
+        Parameters
+        ----------
+        target_SED : object
+            Object exposing ``eval(frequency)`` for the component to
+            preserve.
+        
+        Returns
+        -------
+        wgts : numpy.ndarray
+            Weight array with shape ``(n_frequency, lmax + 1)``.
+        """
 
         C = self.gen_covariance()
         a = target_SED.eval(self.freq)
@@ -73,6 +208,20 @@ class MinVarILC(BaseILC):
     
     def gen_Nell(self, target_SED):
 
+        r"""
+        Evaluate the residual angular power spectrum of the ILC map.
+        
+        Parameters
+        ----------
+        target_SED : object
+            Spectral energy distribution of the preserved component.
+        
+        Returns
+        -------
+        Nell : numpy.ndarray
+            Residual power spectrum through ``self.lmax``.
+        """
+
         C = self.gen_covariance()
         w = self.gen_weights(target_SED)
 
@@ -82,6 +231,20 @@ class MinVarILC(BaseILC):
     
 
     def _fast_gen_Nell(self, target_SED):
+
+        r"""
+        Evaluate the minimum residual spectrum without forming weights.
+        
+        Parameters
+        ----------
+        target_SED : object
+            Spectral energy distribution of the preserved component.
+        
+        Returns
+        -------
+        Nell : numpy.ndarray
+            Minimum-variance residual power spectrum.
+        """
 
         C = self.gen_covariance()
         a = target_SED.eval(self.freq)
@@ -123,11 +286,51 @@ class MinVarILC(BaseILC):
 
 class MVtSZMaker(MinVarILC):
 
+    r"""
+    Minimum-variance thermal-SZ map maker.
+    
+    Subclasses provide class-level ``Beam`` and ``Components`` models.
+    The preserved response is the nonrelativistic thermal-SZ SED
+    expressed in CMB temperature units.
+    """
+
     def __init__(self, lmax):
+
+        r"""
+        Initialize a survey-specific thermal-SZ ILC.
+        
+        Parameters
+        ----------
+        lmax : int
+            Maximum multipole used for covariance construction and map
+            filtering.
+        """
         
         super().__init__(Beam = self.Beam, Components = self.Components, lmax = lmax, frequencies = self.Beam.bands)
 
     #Need to put CMB in microkelvin, so times 1e6
-    def gen_weights(self, *args, **kwargs): return super().gen_weights(tSZ() * Tcmb * 1e6)
-    def gen_Nell(self, *args, **kwargs):    return super().gen_Nell(tSZ() * Tcmb * 1e6)
+    def gen_weights(self, *args, **kwargs): 
+        r"""
+        Compute minimum-variance weights that preserve thermal SZ.
+
+        Returns
+        -------
+        wgts : numpy.ndarray
+            Frequency- and multipole-dependent ILC weights.
+        """
+        
+        return super().gen_weights(tSZ() * Tcmb * 1e6)
+    
+    def gen_Nell(self, *args, **kwargs):    
+        r"""
+        Compute the residual power spectrum of the thermal-SZ ILC.
+
+        Returns
+        -------
+        Nell : numpy.ndarray
+            Residual angular power spectrum.
+        """
+        
+        return super().gen_Nell(tSZ() * Tcmb * 1e6)
+
     
