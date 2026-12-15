@@ -26,6 +26,7 @@ EXPLICIT_MODULES = [
     "Vaanam.CMB.Noise",
     "Vaanam.CMB.SED",
     "Vaanam.CMB.Surveys",
+    "Vaanam.CMB.Lensing",
     "Vaanam.CMB.constants",
 
     # CMB foregrounds
@@ -40,6 +41,8 @@ EXPLICIT_MODULES = [
     # Kappa
     "Vaanam.Kappa.IntrinsicAlignments",
     "Vaanam.Kappa.Kappa",
+    "Vaanam.Kappa.RayTracing",
+    "Vaanam.Kappa.ShellExtension",
     "Vaanam.Kappa.ReducedShear",
     "Vaanam.Kappa.SourceClustering",
 
@@ -58,6 +61,8 @@ EXPLICIT_MODULES = [
     "Vaanam.utils.Transfer",
     "Vaanam.utils.erosita",
     "Vaanam.utils.lensing",
+    "Vaanam.utils.lognormal",
+    "Vaanam.utils.shellspectra",
     "Vaanam.utils.mapops",
     "Vaanam.utils.pkdgrav",
     "Vaanam.utils.rockstar",

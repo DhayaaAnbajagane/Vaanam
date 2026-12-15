@@ -71,6 +71,30 @@ Runner = vnm.Kappa.MakeKappaBins(n_of_z, z_in_center, z_bin_edges, NSIDE = ...)
 kbin   = Runner.process(kappa)
 ```
 
+### CMB lensing
+
+```python
+import itertools
+
+#Shell spectra (auto + cross, non-Limber) for all shells, simulated and generated.
+#Any user-supplied banded array works too; CCL is only imported for this helper.
+cls = vnm.utils.shell_cls_ccl(ccl_cosmo, z_bin_edges, lmax = 3*NSIDE - 1, n_band = 8)
+
+#Extend the simulated shells (the first n_base of z_bin_edges) to last scattering,
+#conditioning each new lognormal shell on the shells within 400 Mpc/h (Fusari+ 2026)
+Ext    = vnm.Kappa.ConditionalLognormalShells(cls, z_bin_edges, n_base, Om, h, corr_length = 400., seed = 42)
+shells = lambda: itertools.chain(iter(d), Ext.iterate(d))   #generated shells are never stored
+
+#Born CMB convergence ...
+kappa  = vnm.Kappa.MakeKappaMap(Om, h, w0, wa, z_bin_edges, z_source = 1100).process(shells())
+
+#... or multi-plane ray tracing (Broxterman+ 2024, Sec 2) to z* = 1100, and lensed T/Q/U
+RT     = vnm.Kappa.MakeRayTracedShells(Om, h, w0, wa, z_bin_edges, NSIDE, source_shells = None, z_sources = [1100],
+                                       outputs = ('kappa', 'beta', 'rotation'))
+out    = RT.process(shells())
+TQU    = vnm.CMB.MakeLensedCMB(cls = unlensed_cls, seed = 42).process(out['theta'][0], out['phi'][0], out['rotation'][0])
+```
+
 See the ```/examples``` folder for more notebooks demonstrating how to use the code for different applications. Many examples rely on inputs from other public simulation suites, which you would need to download. See the notebooks for more details.
 
 ## Attribution
