@@ -369,10 +369,11 @@ class MakeRayTracedShells(BaseMemmapParallel):
     iter : int, optional
         Number of iterations of :func:`healpy.map2alm`.
     map_dtype : numpy dtype, optional
-        Precision of the stored deflection and shear maps.
+        Precision of the stored deflection and shear maps. The ray state is
+        always double precision.
     chunk_size : int, optional
         Rays per parallel task. Defaults to an even split into
-        ``4 * n_jobs`` tasks.
+        ``4 * n_jobs`` tasks, with at least ``2**16`` rays each.
     n_jobs, tmp_path, max_nbytes, verbose
         Passed to :class:`BaseMemmapParallel`.
 
@@ -384,7 +385,7 @@ class MakeRayTracedShells(BaseMemmapParallel):
     """
 
     def __init__(self, OmegaM, h, w0, wa, z_bin_edges, NSIDE, lmax = None, nside_maps = None, interp = 'bilinear', source_shells = 'all',
-                 z_sources = None, outputs = ('kappa',), z_shell = 'inner', iter = 3, map_dtype = np.float64, chunk_size = None,
+                 z_sources = None, outputs = ('kappa',), z_shell = 'inner', iter = 3, map_dtype = np.float32, chunk_size = None,
                  n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         super().__init__(n_jobs, tmp_path, max_nbytes, verbose)
@@ -476,7 +477,12 @@ class MakeRayTracedShells(BaseMemmapParallel):
             psi_lm = np.where(ell > 0, -2 * K_lm / (ell * (ell + 1.)), 0)
             gE_lm  = np.where(ell > 1, K_lm * np.sqrt((ell + 2.) * (ell - 1.) / (ell * (ell + 1.))), 0)
 
-        out = np.lib.format.open_memmap(path, mode = 'w+', dtype = self.map_dtype, shape = (5, hp.nside2npix(nside)))
+        #Reuse the file of the previous plane: re-creating it every plane is the dominant cost
+        shape = (5, hp.nside2npix(nside))
+        out   = np.load(path, mmap_mode = 'r+') if os.path.exists(path) else None
+        if out is None or out.shape != shape or out.dtype != np.dtype(self.map_dtype):
+            del out
+            out = np.lib.format.open_memmap(path, mode = 'w+', dtype = self.map_dtype, shape = shape)
 
         #Deflection, alpha = grad psi
         _, out[0], out[1] = hp.alm2map_der1(psi_lm, nside, lmax = lmax); del psi_lm
@@ -517,7 +523,7 @@ class MakeRayTracedShells(BaseMemmapParallel):
         NSIDE  = self.NSIDE
         npix   = hp.nside2npix(NSIDE)
         tag    = np.random.randint(2**60)
-        chunk  = self.chunk_size if self.chunk_size is not None else int(np.ceil(npix / (4 * self.n_jobs)))
+        chunk  = self.chunk_size if self.chunk_size is not None else max(int(np.ceil(npix / (4 * self.n_jobs))), 2**16) #avoid tiny tasks
         chunks = [(i, min(i + chunk, npix)) for i in range(0, npix, chunk)]
         n_src  = self.chi_source.size
 

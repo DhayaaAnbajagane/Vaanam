@@ -87,11 +87,13 @@ def _nonlimber_single_ell(ell, n_band, chi_edges, chi_nodes, wD_nodes, shell_sli
         I_i(k) I_j(k), \qquad
         I_i(k) = \int \mathrm{d}\chi\, W_i(\chi) D(\chi) j_\ell(k\chi)
 
-    Each pair :math:`(i, j \leq i)` is integrated on a wavenumber grid set by
-    the farther shell :math:`i`: :math:`j_\ell(k\chi)` is exponentially small
-    for :math:`k\chi \ll \ell`, and beyond :math:`k \sim \ell/\chi_i` the
-    integrand decays as the shell window averages over the oscillations. The
-    spacing resolves the fastest oscillation of :math:`I_i I_j`, with period
+    Rows are processed in blocks of ``n_band + 1`` consecutive shells that
+    share one wavenumber grid, so each :math:`I_j(k)` is evaluated once per
+    block. The grid covers the range where :math:`j_\ell(k\chi)` is
+    non-negligible for the block's shells: it is exponentially small for
+    :math:`k\chi \ll \ell`, and beyond :math:`k \sim \ell/\chi` the integrand
+    decays as the shell windows average over the oscillations. The spacing
+    resolves the fastest oscillation of :math:`I_i I_j`, with period
     :math:`2\pi/(\chi_i + \chi_j)`.
 
     Returns
@@ -105,30 +107,40 @@ def _nonlimber_single_ell(ell, n_band, chi_edges, chi_nodes, wD_nodes, shell_sli
     n_shells = len(shell_slices)
     cl       = np.zeros((n_shells, n_band + 1))
     chi_lo   = np.maximum(chi_edges[:-1], 0.5 * chi_edges[1:]) #guard shells starting at the observer
+    block    = n_band + 1
 
-    for i in range(n_shells):
-
-        k_lo = 0.5 * ell / chi_edges[i + 1] if ell > 10 else 0
-        k_hi = 1.5 * (ell + 10) / chi_lo[i] + k_extra
+    #Wavenumber grid of each block of rows [b0, b1), see the docstring
+    grids = []
+    for b0 in range(0, n_shells, block):
+        b1   = min(b0 + block, n_shells)
+        k_lo = 0.5 * ell / chi_edges[b1] if ell > 10 else 0
+        k_hi = 1.5 * (ell + 10) / chi_lo[max(b0 - n_band, 0)] + k_extra
         k_hi = k_hi if k_cap is None else min(k_hi, k_cap)
-        dk   = 2 * np.pi / (2 * chi_edges[i + 1]) / n_per_period
-        k    = np.arange(max(k_lo, dk), k_hi + dk, dk)
-        w_k  = np.exp(np.interp(np.log(k), logk_table, logpk_table)) * k**2 * dk
+        dk   = 2 * np.pi / (2 * chi_edges[b1]) / n_per_period
+        grids.append((b0, b1, np.arange(max(k_lo, dk), k_hi + dk, dk), dk))
 
-        js = list(range(i, max(i - n_band, 0) - 1, -1))
+    #Tabulate j_ell once per multipole (20 points per radian), shared by all blocks
+    dx       = 0.05
+    x_max    = max(k[-1] * chi_edges[b1] for b0, b1, k, dk in grids)
+    jl_table = special.spherical_jn(ell, np.arange(0, x_max + 2 * dx, dx))
 
-        #Tabulate j_ell once on a fine grid (20 points per radian) and interpolate
-        x_max    = k[-1] * chi_edges[i + 1]
-        x_min    = k[0] * chi_edges[js[-1]]
-        x_table  = np.arange(x_min, x_max + 0.1, 0.05)
-        jl_table = special.spherical_jn(ell, x_table)
+    def jl(x):
+        u = x / dx; i0 = u.astype(np.int64); f = u - i0
+        return (1 - f) * jl_table[i0] + f * jl_table[i0 + 1]
 
-        I = np.empty((len(js), k.size))
-        for n, j in enumerate(js):
+    for b0, b1, k, dk in grids:
+
+        w_k = np.exp(np.interp(np.log(k), logk_table, logpk_table)) * k**2 * dk
+        js  = range(max(b0 - n_band, 0), b1)   #all shells paired with a row of this block
+
+        I = {}
+        for j in js:
             sl   = shell_slices[j]
-            I[n] = np.interp(k[:, None] * chi_nodes[None, sl], x_table, jl_table) @ wD_nodes[sl]
+            I[j] = jl(k[:, None] * chi_nodes[None, sl]) @ wD_nodes[sl]
 
-        cl[i, :len(js)] = (2 / np.pi) * (I * w_k[None, :]) @ I[0]
+        for i in range(b0, b1):
+            for d in range(min(i, n_band) + 1):
+                cl[i, d] = (2 / np.pi) * np.sum(w_k * I[i] * I[i - d])
 
     return ell, cl
 
