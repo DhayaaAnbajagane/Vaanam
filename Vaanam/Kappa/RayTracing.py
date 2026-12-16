@@ -160,8 +160,8 @@ def _raytrace_chunk(start, stop, NSIDE, state_path, init, record, maps, step):
     record : tuple or None
         ``(index, {name: path})`` of a source plane at which to write outputs.
     maps : tuple or None
-        ``(path, nside, interp)`` of the Cartesian deflection/shear maps of a
-        lens plane, or ``None`` for a plane without deflection.
+        ``(path, nside, interp)`` of the deflection/shear maps of a lens
+        plane, or ``None`` for a plane without deflection.
     step : tuple or None
         ``(f, g)`` coefficients of the recurrence to the next plane, or
         ``None`` if there is no next plane.
@@ -222,30 +222,35 @@ def _raytrace_chunk(start, stop, NSIDE, state_path, init, record, maps, step):
 
             if interp == 'bilinear':
                 pix, w = hp.get_interp_weights(nside_map, theta, phi)
-                vals   = 0
-                for k in range(4): vals = vals + w[k] * M[:, pix[k]]
             elif interp == 'ngp':
-                vals = M[:, hp.ang2pix(nside_map, theta, phi)]
+                pix, w = hp.ang2pix(nside_map, theta, phi)[None], np.ones((1, n))
             else:
                 raise ValueError(f"Unknown interpolation {interp}")
 
-            vals  = np.asarray(vals, dtype = np.float64)
-            alpha = vals[0:3].T
+            #The maps hold components in the local (theta, phi) basis of each map pixel.
+            #Each neighbour's vector/tensor is projected onto the basis at the ray,
+            #P[a, c] = e_a(ray) . e_c(pixel), which is the same as interpolating the
+            #Cartesian components and avoids the coordinate singularity at the poles.
+            a_loc = np.zeros((n, 2))
+            U     = np.zeros((n, 4))
+            for k in range(pix.shape[0]):
+                nt, npf = _local_frame(np.stack(hp.pix2vec(nside_map, pix[k]), axis = 1))
+                P_tt, P_tp = np.sum(e_t * nt, 1), np.sum(e_t * npf, 1)
+                P_pt, P_pp = np.sum(e_p * nt, 1), np.sum(e_p * npf, 1)
+                a_t, a_p, U_tt, U_tp, U_pp = (np.asarray(M[c, pix[k]], dtype = np.float64) for c in range(5))
 
-            #Symmetric Cartesian tensor -> local 2x2 Hessian
-            Uxyz = np.empty((n, 3, 3))
-            Uxyz[:, 0, 0], Uxyz[:, 0, 1], Uxyz[:, 0, 2] = vals[3], vals[4], vals[5]
-            Uxyz[:, 1, 0], Uxyz[:, 1, 1], Uxyz[:, 1, 2] = vals[4], vals[6], vals[7]
-            Uxyz[:, 2, 0], Uxyz[:, 2, 1], Uxyz[:, 2, 2] = vals[5], vals[7], vals[8]
+                a_loc[:, 0] += w[k] * (P_tt * a_t + P_tp * a_p)
+                a_loc[:, 1] += w[k] * (P_pt * a_t + P_pp * a_p)
 
-            Ue_t = np.einsum('nij,nj->ni', Uxyz, e_t)
-            Ue_p = np.einsum('nij,nj->ni', Uxyz, e_p)
-            U    = np.stack([np.sum(e_t * Ue_t, 1), np.sum(e_t * Ue_p, 1),
-                             np.sum(e_p * Ue_t, 1), np.sum(e_p * Ue_p, 1)], axis = 1)
+                #P U P^T, row-major
+                X_tt, X_tp = P_tt * U_tt + P_tp * U_tp, P_tt * U_tp + P_tp * U_pp
+                X_pt, X_pp = P_pt * U_tt + P_pp * U_tp, P_pt * U_tp + P_pp * U_pp
+                U[:, 0] += w[k] * (X_tt * P_tt + X_tp * P_tp)
+                U[:, 1] += w[k] * (X_tt * P_pt + X_tp * P_pp)
+                U[:, 2] += w[k] * (X_pt * P_tt + X_pp * P_tp)
+                U[:, 3] += w[k] * (X_pt * P_pt + X_pp * P_pp)
 
-            a_loc = np.stack([np.sum(alpha * e_t, 1), np.sum(alpha * e_p, 1)], axis = 1)
-
-            del M, vals, Uxyz, Ue_t, Ue_p
+            del M
 
         else:
             U     = np.zeros((n, 4))
@@ -314,8 +319,9 @@ class MakeRayTracedShells(BaseMemmapParallel):
     They are interpolated at the (deflected) ray positions, and the ray
     displacement and distortion matrix are parallel transported to the local
     :math:`(\hat{\theta}, \hat{\phi})` basis whenever a ray moves. To avoid
-    the coordinate singularity at the poles, the vector and tensor maps are
-    interpolated as Cartesian components.
+    the coordinate singularity at the poles, the vectors and tensors of the
+    neighbouring map pixels are projected onto the local basis at the ray
+    before being combined.
 
     Sources are placed at the outer edge of the requested shells, and at any
     additional redshifts (e.g. :math:`z_* \approx 1100` for CMB lensing).
@@ -398,7 +404,7 @@ class MakeRayTracedShells(BaseMemmapParallel):
 
         z_sources  = np.atleast_1d(z_sources if z_sources is not None else []).astype(np.float64)
         z_max      = max(np.max(self.z_bin_edges), np.max(z_sources) if z_sources.size else 0)
-        z          = np.linspace(0, z_max, 100_000)
+        z          = np.expm1(np.linspace(0, np.log1p(z_max), 5000)) #uniform in ln(1 + z), keeps chi(z) strictly increasing
         d          = self.cosmo_fiducial.comoving_distance(z).value
         reverse_interp = interpolate.CubicSpline(d, z)
 
@@ -439,7 +445,7 @@ class MakeRayTracedShells(BaseMemmapParallel):
 
     def plane_maps(self, density, index, path):
         r"""
-        Compute the Cartesian deflection and shear maps of one lens plane.
+        Compute the deflection and shear maps of one lens plane.
 
         Parameters
         ----------
@@ -448,9 +454,9 @@ class MakeRayTracedShells(BaseMemmapParallel):
         index : int
             Shell index, used for the lensing weight.
         path : str
-            Output ``.npy`` path. The array has shape ``(9, n_pix)`` holding
-            :math:`(\alpha_x, \alpha_y, \alpha_z, U_{xx}, U_{xy}, U_{xz},
-            U_{yy}, U_{yz}, U_{zz})`.
+            Output ``.npy`` path. The array has shape ``(5, n_pix)`` holding
+            :math:`(\alpha_\theta, \alpha_\phi, U_{\theta\theta},
+            U_{\theta\phi}, U_{\phi\phi})` in the local basis of each pixel.
 
         Returns
         -------
@@ -470,35 +476,20 @@ class MakeRayTracedShells(BaseMemmapParallel):
             psi_lm = np.where(ell > 0, -2 * K_lm / (ell * (ell + 1.)), 0)
             gE_lm  = np.where(ell > 1, K_lm * np.sqrt((ell + 2.) * (ell - 1.) / (ell * (ell + 1.))), 0)
 
-        out = np.lib.format.open_memmap(path, mode = 'w+', dtype = self.map_dtype, shape = (9, hp.nside2npix(nside)))
+        out = np.lib.format.open_memmap(path, mode = 'w+', dtype = self.map_dtype, shape = (5, hp.nside2npix(nside)))
 
         #Deflection, alpha = grad psi
-        _, a_t, a_p = hp.alm2map_der1(psi_lm, nside, lmax = lmax); del psi_lm
-        for sl in self._pixel_chunks(nside):
-            e_t, e_p = _local_frame(np.stack(hp.pix2vec(nside, np.arange(sl.start, sl.stop)), axis = 1))
-            out[0:3, sl] = (a_t[sl, None] * e_t + a_p[sl, None] * e_p).T
-        del a_t, a_p; gc.collect()
+        _, out[0], out[1] = hp.alm2map_der1(psi_lm, nside, lmax = lmax); del psi_lm
 
         #Shear matrix, U = [[K + g1, g2], [g2, K - g1]] in the (theta, phi) basis
-        K, g1, g2 = hp.alm2map([K_lm, gE_lm, np.zeros_like(gE_lm)], nside, lmax = lmax, pol = True); del K_lm, gE_lm
-        for sl in self._pixel_chunks(nside):
-            e_t, e_p = _local_frame(np.stack(hp.pix2vec(nside, np.arange(sl.start, sl.stop)), axis = 1))
-            U_tt, U_pp, U_tp = K[sl] + g1[sl], K[sl] - g1[sl], g2[sl]
-            T = (U_tt[:, None, None] * e_t[:, :, None] * e_t[:, None, :]
-               + U_pp[:, None, None] * e_p[:, :, None] * e_p[:, None, :]
-               + U_tp[:, None, None] * (e_t[:, :, None] * e_p[:, None, :] + e_p[:, :, None] * e_t[:, None, :]))
-            out[3:9, sl] = np.stack([T[:, 0, 0], T[:, 0, 1], T[:, 0, 2], T[:, 1, 1], T[:, 1, 2], T[:, 2, 2]])
-        del K, g1, g2; gc.collect()
+        K, g1, out[3] = hp.alm2map([K_lm, gE_lm, np.zeros_like(gE_lm)], nside, lmax = lmax, pol = True); del K_lm, gE_lm
+        out[2] = K + g1
+        out[4] = K - g1
+        del K, g1; gc.collect()
 
         out.flush(); del out
 
         return nside
-
-
-    @staticmethod
-    def _pixel_chunks(nside, size = 2**22):
-        npix = hp.nside2npix(nside)
-        return [slice(i, min(i + size, npix)) for i in range(0, npix, size)]
 
 
     def process(self, density_shells):

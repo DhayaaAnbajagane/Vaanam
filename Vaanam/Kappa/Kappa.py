@@ -267,7 +267,7 @@ class MakeKappaMap(object):
 
         assert self.z_bin_edges[-1] <= z_source, "Density shells cannot extend beyond the source"
 
-        z = np.linspace(0, max(self.z_bin_edges), 100_000)
+        z = np.expm1(np.linspace(0, np.log1p(max(self.z_bin_edges)), 5000)) #uniform in ln(1 + z), keeps chi(z) strictly increasing
         d = self.cosmo_fiducial.comoving_distance(z).value
         reverse_interp = interpolate.CubicSpline(d, z)
 

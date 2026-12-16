@@ -95,6 +95,8 @@ out    = RT.process(shells())
 TQU    = vnm.CMB.MakeLensedCMB(cls = unlensed_cls, seed = 42).process(out['theta'][0], out['phi'][0], out['rotation'][0])
 ```
 
+See ```examples/10_CMB_Lensing.ipynb``` for a full walkthrough on an Ulagam simulation, including validation against theory.
+
 See the ```/examples``` folder for more notebooks demonstrating how to use the code for different applications. Many examples rely on inputs from other public simulation suites, which you would need to download. See the notebooks for more details.
 
 ## Attribution
