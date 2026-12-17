@@ -479,8 +479,7 @@ def _warmup():
     r"""
     Compile the kernels on tiny inputs at import, so the first real call does
     not pay the compilation. Compiled code is cached on disk, so this takes a
-    few seconds only after an install or a change to this file. Set the
-    environment variable ``VAANAM_NUMBA_WARMUP=0`` to skip it.
+    few seconds only after an install or a change to this file.
     """
     npix = 12
     pvec = np.zeros((npix, 3)); pvec[:, 2] = 1.
@@ -499,6 +498,4 @@ def _warmup():
     remap_taylor(np.ones(npix), np.ones(npix), d1, M, 1, off, 3, off, off, 3, True, np.zeros((3, npix)))
 
 
-import os as _os
-if _os.environ.get('VAANAM_NUMBA_WARMUP', '1') != '0':
-    _warmup()
+_warmup()
