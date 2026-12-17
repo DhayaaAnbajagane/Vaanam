@@ -136,14 +136,29 @@ def test_lensed_cmb_rigid_rotation(tmp_path):
     push = e_t0 @ Mx.T
     rho  = np.arctan2(np.sum(push * e_pb, 1), np.sum(push * e_tb, 1))
 
-    Lcmb   = vnm.CMB.MakeLensedCMB(cls = cl, upsample = 8, seed = 1, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0)
-    lensed = Lcmb.process(thb, phb, rho)
-    alm    = [x.copy() for x in Lcmb.alms]
-    hp.rotate_alm(alm, -np.pi / 2, a, np.pi / 2)
-    exact  = hp.alm2map(alm, nside, lmax = Lcmb.lmax, pol = True, verbose = False)
+    #Full power up to the band limit l = 2 NSIDE; Taylor works at the output resolution, bilinear on an 8x finer grid
+    for kw, tol in [(dict(interp = 'taylor'), 1e-2), (dict(interp = 'bilinear', upsample = 8), 1e-2)]:
+        Lcmb   = vnm.CMB.MakeLensedCMB(cls = cl, seed = 1, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0, **kw)
+        lensed = Lcmb.process(thb, phb, rho)
+        alm    = [x.copy() for x in Lcmb.alms]
+        hp.rotate_alm(alm, -np.pi / 2, a, np.pi / 2)
+        exact  = hp.alm2map(alm, nside, lmax = Lcmb.lmax, pol = True, verbose = False)
 
+        for i in range(3):
+            assert (lensed[i] - exact[i]).std() / exact[i].std() < tol, (kw, i)
+
+
+def test_lensed_cmb_taylor_no_deflection_is_exact(tmp_path):
+    """With rays at pixel centres the Taylor remap returns the unlensed maps."""
+    nside = 32; lmax = 3 * nside - 1
+    ell   = np.arange(lmax + 1)
+    cl    = np.zeros((4, lmax + 1)); cl[0] = 1e3 / (ell + 10.)**2; cl[1] = 30 / (ell + 10.)**2; cl[2] = 10 / (ell + 10.)**2
+    L     = vnm.CMB.MakeLensedCMB(cls = cl, seed = 2, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0)
+    th, ph = hp.pix2ang(nside, np.arange(hp.nside2npix(nside)))
+    lensed = L.process(th, ph, np.zeros_like(th))
+    exact  = L.unlensed(nside)
     for i in range(3):
-        assert (lensed[i] - exact[i]).std() / exact[i].std() < 0.01
+        assert np.max(np.abs(lensed[i] - exact[i])) < 1e-5 * exact[i].std()
 
 
 def test_shell_cls_ccl_adjacent_correlation():

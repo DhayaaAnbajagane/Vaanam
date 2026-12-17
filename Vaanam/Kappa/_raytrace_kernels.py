@@ -26,7 +26,7 @@ _NSTATE = 14
 
 
 
-@nb.njit(inline = 'always')
+@nb.njit(inline = 'always', cache = True)
 def vec2pix_ring(nside, x, y, z):
     r"""HEALPix ring-scheme pixel containing the unit vector ``(x, y, z)`` (as ``healpy.vec2pix``)."""
 
@@ -62,7 +62,7 @@ def vec2pix_ring(nside, x, y, z):
     return 12 * nside * nside - 2 * ir * (ir + 1) + ip
 
 
-@nb.njit(inline = 'always')
+@nb.njit(inline = 'always', cache = True)
 def pix2vec_ring(nside, pix):
     r"""Unit vector of the centre of a HEALPix ring-scheme pixel (as ``healpy.pix2vec``)."""
 
@@ -102,28 +102,63 @@ def pix2vec_ring(nside, pix):
     return sth * np.cos(phi), sth * np.sin(phi), z
 
 
-@nb.njit(parallel = True)
+@nb.njit(inline = 'always', cache = True)
+def nearest_pixel(nside, vx, vy, vz):
+    r"""
+    HEALPix pixel whose centre is nearest to the unit vector ``(vx, vy, vz)``.
+
+    HEALPix pixels are not round, so the pixel containing a point can have
+    its centre up to ~1 pixel away while a neighbour's centre is closer. The
+    pixels containing 8 points half a pixel around ``v`` cover the
+    neighbours; the nearest centre is then at most ~0.75 pixel away.
+    """
+
+    j = vec2pix_ring(nside, vx, vy, vz)
+    px, py, pz = pix2vec_ring(nside, j)
+    best = px * vx + py * vy + pz * vz
+
+    r = np.sqrt(vx * vx + vy * vy)
+    c, s = vx / r, vy / r
+    tx, ty, tz, fx, fy = vz * c, vz * s, -r, -s, c
+    h = 0.5 * np.sqrt(np.pi / 3.) / nside
+
+    for a in range(-1, 2):
+        for b in range(-1, 2):
+            if a == 0 and b == 0: continue
+            qx, qy, qz = vx + h * (a * tx + b * fx), vy + h * (a * ty + b * fy), vz + h * a * tz
+            n = np.sqrt(qx * qx + qy * qy + qz * qz)
+            k = vec2pix_ring(nside, qx / n, qy / n, qz / n)
+            if k == j: continue
+            ax, ay, az = pix2vec_ring(nside, k)
+            cc = ax * vx + ay * vy + az * vz
+            if cc > best:
+                best, j, px, py, pz = cc, k, ax, ay, az
+
+    return j, px, py, pz
+
+
+@nb.njit(parallel = True, cache = True)
 def _vec2pix_many(nside, v):
     out = np.empty(v.shape[0], dtype = np.int64)
     for i in nb.prange(v.shape[0]): out[i] = vec2pix_ring(nside, v[i, 0], v[i, 1], v[i, 2])
     return out
 
 
-@nb.njit(parallel = True)
+@nb.njit(parallel = True, cache = True)
 def _pix2vec_many(nside, pix):
     out = np.empty((pix.size, 3))
     for i in nb.prange(pix.size): out[i, 0], out[i, 1], out[i, 2] = pix2vec_ring(nside, pix[i])
     return out
 
 
-@nb.njit(inline = 'always')
+@nb.njit(inline = 'always', cache = True)
 def _frame(x, y, z):
     r = np.sqrt(x * x + y * y)
     c, s = x / r, y / r
     return z * c, z * s, -r, -s, c, 0.
 
 
-@nb.njit(inline = 'always')
+@nb.njit(inline = 'always', cache = True)
 def _eval_taylor(M, j, px, py, pz, vx, vy, vz, order):
     r"""
     Nearest-pixel Taylor expansion of the deflection and shear matrix.
@@ -192,7 +227,7 @@ def _eval_taylor(M, j, px, py, pz, vx, vy, vz, order):
     return a_t, a_p, U_tt, U_tp, U_pp, tx, ty, tz, fx, fy, fz
 
 
-@nb.njit(inline = 'always')
+@nb.njit(inline = 'always', cache = True)
 def _project(a_t, a_p, U_tt, U_tp, U_pp, tx, ty, tz, fx, fy, fz, rtx, rty, rtz, rfx, rfy, rfz):
     r"""Project a vector and a symmetric tensor from the basis at a pixel to the basis at the ray."""
 
@@ -210,7 +245,7 @@ def _project(a_t, a_p, U_tt, U_tp, U_pp, tx, ty, tz, fx, fy, fz, rtx, rty, rtz, 
     return b_t, b_p, Xtt * Ptt + Xtp * Ptp, Xtt * Ppt + Xtp * Ppp, Xpt * Ptt + Xpp * Ptp, Xpt * Ppt + Xpp * Ppp
 
 
-@nb.njit(parallel = True)
+@nb.njit(parallel = True, cache = True)
 def combine(inv, vals, out, row):
     r"""``out[row + k] = sum_c inv[k, c] * vals[c]``, written directly into the (float32) lens maps."""
     n = len(vals)
@@ -221,7 +256,7 @@ def combine(inv, vals, out, row):
             out[row + k, i] = acc
 
 
-@nb.njit(parallel = True)
+@nb.njit(parallel = True, cache = True)
 def init_state(S, pvec):
     r"""Rays at the given unit vectors, undeflected and undistorted."""
     for i in nb.prange(S.shape[0]):
@@ -230,7 +265,7 @@ def init_state(S, pvec):
         S[i, 5], S[i, 8], S[i, 9], S[i, 12] = 1., 1., 1., 1.
 
 
-@nb.njit(parallel = True)
+@nb.njit(parallel = True, cache = True)
 def record(S, kappa, gamma1, gamma2, omega, rotation, theta, phi, want):
     r"""
     Convergence, shear, rotation and deflected positions at a source plane.
@@ -259,7 +294,7 @@ def record(S, kappa, gamma1, gamma2, omega, rotation, theta, phi, want):
             phi[i] = p + 2. * np.pi if p < 0. else p
 
 
-@nb.njit(parallel = True)
+@nb.njit(parallel = True, cache = True)
 def step(S, M, nside_maps, pix, w, pvec, f, g, mode, order):
     r"""
     Propagate all rays from the current plane to the next one.
@@ -272,8 +307,8 @@ def step(S, M, nside_maps, pix, w, pvec, f, g, mode, order):
         Derivative maps of the current lens plane. An empty array means no
         deflection on this plane.
     nside_maps : int
-        HEALPix resolution of ``M``. For ``mode`` 0 and 2 the nearest map
-        pixel of each ray is found here.
+        HEALPix resolution of ``M``. For ``mode`` 0 and 2 the map pixel with
+        the nearest centre is found here (see :func:`nearest_pixel`).
     pix : (4, n_rays) int64
         Bilinear neighbours of each ray (``mode`` 1 only).
     w : (4, n_rays) float64
@@ -307,8 +342,7 @@ def step(S, M, nside_maps, pix, w, pvec, f, g, mode, order):
                     a_t += w[k, i] * b_t; a_p += w[k, i] * b_p
                     U0  += w[k, i] * u0;  U1  += w[k, i] * u1; U3 += w[k, i] * u3
             else:
-                j = vec2pix_ring(nside_maps, vx, vy, vz)
-                px, py, pz = pix2vec_ring(nside_maps, j)
+                j, px, py, pz = nearest_pixel(nside_maps, vx, vy, vz)
                 if mode == 2:
                     q_t, q_p, Q_tt, Q_tp, Q_pp, tx, ty, tz, fx, fy, fz = _eval_taylor(M, j, px, py, pz, vx, vy, vz, order)
                 else:
@@ -364,3 +398,78 @@ def step(S, M, nside_maps, pix, w, pvec, f, g, mode, order):
         S[i, 11] = s * N0 + c * N2
         S[i, 12] = s * N1 + c * N3
         S[i, 13] += rho
+
+
+@nb.njit(inline = 'always', cache = True)
+def _taylor_component(M, j, off, r_lo, r_hi, nfree, nphi_free, x, y):
+    r"""
+    Taylor expansion of one component of the ``nfree``-th derivative of a scalar field.
+
+    .. math::
+
+        \sum_{r} \frac{1}{(r - n)!}\,\nabla^{r} f(\underbrace{\cdot, \ldots}_{n\ {\rm free}}, \Delta, \ldots, \Delta),
+
+    with the rank-``r`` derivative stored at rows ``off[r] + k`` (``k`` the number of
+    :math:`\phi` indices) and ``nphi_free`` of the free indices along :math:`\phi`.
+    """
+    val = 0.
+    for r in range(r_lo, r_hi + 1):
+        n = r - nfree
+        fact = 1.
+        for q in range(2, n + 1): fact *= q
+        binom = 1.
+        for k in range(n + 1):
+            val += binom * x**(n - k) * y**k * M[off[r] + nphi_free + k, j] / fact
+            binom = binom * (n - k) / (k + 1)
+    return val
+
+
+@nb.njit(parallel = True, cache = True)
+def remap_taylor(theta, phi, rotation, M, nside, offT, nT, offE, offB, nP, pol, out):
+    r"""
+    Lensed CMB by nearest-pixel Taylor expansion of the unlensed fields.
+
+    Temperature is expanded to order ``nT`` with its own derivatives. The
+    polarization is the spin-2 part of the Hessians of the E and B
+    potentials, :math:`Q + iU = \nabla^2\epsilon(m, m) + i\,\nabla^2\beta(m,
+    m)`, each expanded to order ``nP`` and projected onto the basis at the
+    deflected position, then rotated by the parallel-transport angle.
+    """
+    for i in nb.prange(theta.size):
+
+        st, ct = np.sin(theta[i]), np.cos(theta[i])
+        vx, vy, vz = st * np.cos(phi[i]), st * np.sin(phi[i]), ct
+        rtx, rty, rtz, rfx, rfy, rfz = _frame(vx, vy, vz)
+
+        j, px, py, pz = nearest_pixel(nside, vx, vy, vz)
+        tx, ty, tz, fx, fy, fz = _frame(px, py, pz)
+
+        cosd = px * vx + py * vy + pz * vz
+        if cosd > 1.: cosd = 1.
+        wx, wy, wz = vx - cosd * px, vy - cosd * py, vz - cosd * pz
+        nrm = np.sqrt(wx * wx + wy * wy + wz * wz)
+        if nrm > 0.:
+            f = np.arccos(cosd) / nrm
+            x = f * (wx * tx + wy * ty + wz * tz)
+            y = f * (wx * fx + wy * fy + wz * fz)
+        else:
+            x, y = 0., 0.
+
+        out[0, i] = _taylor_component(M, j, offT, 0, nT, 0, 0, x, y)
+
+        if pol:
+            Qv, Uv = 0., 0.
+            for which in range(2):
+                off = offE if which == 0 else offB
+                H_tt = _taylor_component(M, j, off, 2, 2 + nP, 2, 0, x, y)
+                H_tp = _taylor_component(M, j, off, 2, 2 + nP, 2, 1, x, y)
+                H_pp = _taylor_component(M, j, off, 2, 2 + nP, 2, 2, x, y)
+                _a, _b, h_tt, h_tp, _h_pt, h_pp = _project(0., 0., H_tt, H_tp, H_pp, tx, ty, tz, fx, fy, fz, rtx, rty, rtz, rfx, rfy, rfz)
+                re, im = h_tt - h_pp, 2. * h_tp
+                if which == 0:
+                    Qv += re; Uv += im
+                else:
+                    Qv -= im; Uv += re
+            c, s = np.cos(2. * rotation[i]), np.sin(2. * rotation[i])
+            out[1, i] = c * Qv + s * Uv
+            out[2, i] = -s * Qv + c * Uv

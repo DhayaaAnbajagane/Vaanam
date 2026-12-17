@@ -3,7 +3,9 @@ import healpy as hp
 import joblib, os, gc
 
 from ..utils import BaseMemmapParallel
-from ..Kappa.RayTracing import move_on_sphere, _local_frame
+from ..Kappa.RayTracing import move_on_sphere, _local_frame, derivative_maps, _spin_factor
+from ..Kappa import _raytrace_kernels as K
+import numba as nb
 
 __all__ = ['deflect_from_kappa', 'MakeLensedCMB']
 
@@ -117,12 +119,22 @@ class MakeLensedCMB(BaseMemmapParallel):
     :class:`Vaanam.Kappa.MakeRayTracedShells`, or from
     :func:`deflect_from_kappa` in the Born approximation.
 
-    The unlensed maps are synthesised on a HEALPix grid ``upsample`` times
-    finer than the output, and interpolated bilinearly at the deflected
-    positions. Bilinear interpolation acts as a smoothing that depends only
-    on :math:`\ell/N_{\rm side, hi}`: the power at :math:`\ell = N_{\rm
-    side}` (:math:`2N_{\rm side}`) of the output is suppressed by 6 (22),
-    1.6 (6) and 0.4 (1.5) per cent for ``upsample`` = 2, 4 and 8.
+    By default the unlensed fields are evaluated at the deflected positions
+    with a Taylor expansion about the nearest pixel of the output grid, using
+    exact derivatives from spin-weighted transforms (see
+    :func:`Vaanam.Kappa.RayTracing.derivative_maps`). Temperature is expanded
+    directly; the polarization is written as :math:`Q + iU = \eth^2(\epsilon
+    + i\beta)` with scalar potentials :math:`\epsilon_{\ell m}, \beta_{\ell
+    m} = -\{E, B\}_{\ell m}\sqrt{(\ell-2)!/(\ell+2)!}`, so it is the spin-2
+    part of their Hessians at the deflected position. This involves no
+    smoothing and no finer grid.
+
+    With ``interp = 'bilinear'`` the unlensed maps are instead synthesised on
+    a grid ``upsample`` times finer than the output and interpolated
+    bilinearly, which smooths them by an amount that depends only on
+    :math:`\ell/N_{\rm side, hi}`: the power at :math:`\ell = N_{\rm side}`
+    (:math:`2N_{\rm side}`) of the output is suppressed by 6 (22), 1.6 (6)
+    and 0.4 (1.5) per cent for ``upsample`` = 2, 4 and 8.
 
     Parameters
     ----------
@@ -136,15 +148,20 @@ class MakeLensedCMB(BaseMemmapParallel):
     lmax : int, optional
         Maximum multipole of the unlensed fields. Defaults to the length of
         ``cls`` or ``alms``.
+    interp : {'taylor', 'bilinear'}, optional
+        Evaluation of the unlensed fields at the deflected positions.
+    interp_order : {1, 2, 3}, optional
+        Order of the Taylor expansion of :math:`T` and of :math:`Q + iU`.
     upsample : int, optional
-        Ratio of the interpolation grid resolution to the output resolution.
+        Ratio of the interpolation grid resolution to the output resolution,
+        for ``interp = 'bilinear'``.
     seed : int, optional
         Seed for drawing the unlensed fields.
     n_jobs, tmp_path, max_nbytes, verbose
         Passed to :class:`BaseMemmapParallel`.
     """
 
-    def __init__(self, cls = None, alms = None, lmax = None, upsample = 4, seed = None,
+    def __init__(self, cls = None, alms = None, lmax = None, interp = 'taylor', interp_order = 3, upsample = 4, seed = None,
                  n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         super().__init__(n_jobs, tmp_path, max_nbytes, verbose)
@@ -163,10 +180,15 @@ class MakeLensedCMB(BaseMemmapParallel):
             pol  = alms.ndim == 2
             lmax = hp.Alm.getlmax(alms.shape[-1]) if lmax is None else lmax
 
-        self.alms     = np.atleast_2d(alms)
-        self.lmax     = lmax
-        self.pol      = pol
-        self.upsample = upsample
+        assert interp in ('taylor', 'bilinear'), "interp must be 'taylor' or 'bilinear'"
+        assert interp_order in (1, 2, 3), "interp_order must be 1, 2 or 3"
+
+        self.alms         = np.atleast_2d(alms)
+        self.lmax         = lmax
+        self.pol          = pol
+        self.interp       = interp
+        self.interp_order = interp_order
+        self.upsample     = upsample
 
 
     def unlensed(self, NSIDE):
@@ -208,6 +230,9 @@ class MakeLensedCMB(BaseMemmapParallel):
         nside_hi = self.upsample * NSIDE
         npix     = len(theta)
 
+        if self.interp == 'taylor':
+            return self._process_taylor(NSIDE, theta, phi, rotation)
+
         maps_path = self.tmp_path + '/tmp_cmbmaps_%d.npy' % np.random.randint(2**60)
         np.save(maps_path, self.unlensed(nside_hi)); gc.collect()
 
@@ -231,5 +256,48 @@ class MakeLensedCMB(BaseMemmapParallel):
                 out[2, start:stop] = U
 
         os.remove(maps_path)
+
+        return out
+
+
+    def _process_taylor(self, NSIDE, theta, phi, rotation):
+        r"""Nearest-pixel Taylor expansion of the unlensed fields (see the class description)."""
+
+        nb.set_num_threads(min(self.n_jobs, nb.config.NUMBA_NUM_THREADS))
+
+        n     = self.interp_order
+        lmax  = self.lmax
+        npix  = hp.nside2npix(NSIDE)
+        ranks = {'T': list(range(0, n + 1)), 'E': list(range(2, n + 3)), 'B': list(range(2, n + 3))}
+        names = ['T', 'E', 'B'] if self.pol else ['T']
+
+        #Row offsets of each rank of each field in the stacked derivative maps
+        offs, row = {}, 0
+        for name in names:
+            off = np.zeros(6, dtype = np.int64)
+            for r in ranks[name]:
+                off[r] = row; row += r + 1
+            offs[name] = off
+        M = np.empty((row, npix), dtype = np.float32)
+
+        ell = hp.Alm.getlm(lmax)[0].astype(np.float64)
+        sf2 = _spin_factor(ell, 2)
+        for name in names:
+            if name == 'T':
+                a = self.alms[0]
+            else:
+                with np.errstate(divide = 'ignore', invalid = 'ignore'):
+                    a = np.where(ell > 1, -self.alms[1 if name == 'E' else 2] / sf2, 0)
+            for r in ranks[name]:
+                if r == 0:
+                    M[offs[name][0]] = hp.alm2map(a, NSIDE, lmax = lmax)
+                else:
+                    derivative_maps(a, NSIDE, lmax, r, out = M, row = offs[name][r])
+
+        rot = np.zeros(npix) if rotation is None else np.asarray(rotation, dtype = np.float64)
+        out = np.zeros((3 if self.pol else 1, npix))
+        dummy = np.zeros(6, dtype = np.int64)
+        K.remap_taylor(np.asarray(theta, dtype = np.float64), np.asarray(phi, dtype = np.float64), rot, M, NSIDE,
+                       offs['T'], n, offs.get('E', dummy), offs.get('B', dummy), n, self.pol, out)
 
         return out
