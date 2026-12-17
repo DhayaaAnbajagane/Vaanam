@@ -2,7 +2,7 @@ import numpy as np
 import healpy as hp
 import joblib, os, gc
 
-from ..utils import BaseMemmapParallel
+from ..utils import BaseMemmapParallel, sht
 from ..Kappa.RayTracing import move_on_sphere, _local_frame, derivative_maps, _spin_factor
 from ..Kappa import _raytrace_kernels as K
 import numba as nb
@@ -41,11 +41,11 @@ def deflect_from_kappa(kappa, lmax = None):
     lmax  = 3 * nside - 1 if lmax is None else lmax
     ell   = hp.Alm.getlm(lmax)[0]
 
-    k_lm = hp.map2alm(np.asarray(kappa, dtype = np.float64), lmax = lmax, iter = 0, use_pixel_weights = True)
+    k_lm = sht.map2alm(np.asarray(kappa, dtype = np.float64), lmax = lmax)
     with np.errstate(divide = 'ignore', invalid = 'ignore'):
         psi_lm = np.where(ell > 0, -2 * k_lm / (ell * (ell + 1.)), 0)
 
-    _, a_t, a_p = hp.alm2map_der1(psi_lm, nside, lmax = lmax)
+    _, a_t, a_p = sht.alm2map_der1(psi_lm, nside, lmax = lmax)
     pos = np.stack(hp.pix2vec(nside, np.arange(hp.nside2npix(nside))), axis = 1)
 
     pos, rotation = move_on_sphere(pos, -np.stack([a_t, a_p], axis = 1))
@@ -200,9 +200,9 @@ class MakeLensedCMB(BaseMemmapParallel):
         """
 
         if self.pol:
-            return np.array(hp.alm2map(list(self.alms), NSIDE, lmax = self.lmax, pol = True))
+            return sht.alm2map(self.alms, NSIDE, lmax = self.lmax, pol = True)
 
-        return np.atleast_2d(hp.alm2map(self.alms[0], NSIDE, lmax = self.lmax))
+        return np.atleast_2d(sht.alm2map(self.alms[0], NSIDE, lmax = self.lmax))
 
 
     def process(self, theta, phi, rotation = None):
@@ -288,7 +288,7 @@ class MakeLensedCMB(BaseMemmapParallel):
                     a = np.where(ell > 1, -self.alms[1 if name == 'E' else 2] / sf2, 0)
             for r in ranks[name]:
                 if r == 0:
-                    M[offs[name][0]] = hp.alm2map(a, NSIDE, lmax = lmax)
+                    M[offs[name][0]] = sht.alm2map(a, NSIDE, lmax = lmax)
                 else:
                     derivative_maps(a, NSIDE, lmax, r, out = M, row = offs[name][r])
 

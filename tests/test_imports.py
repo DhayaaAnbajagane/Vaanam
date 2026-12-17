@@ -64,6 +64,7 @@ EXPLICIT_MODULES = [
     "Vaanam.utils.lensing",
     "Vaanam.utils.lognormal",
     "Vaanam.utils.shellspectra",
+    "Vaanam.utils.sht",
     "Vaanam.utils.mapops",
     "Vaanam.utils.pkdgrav",
     "Vaanam.utils.rockstar",

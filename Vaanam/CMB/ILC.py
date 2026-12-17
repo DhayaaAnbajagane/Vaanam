@@ -6,6 +6,7 @@ from .constants import Tcmb
 from .Beam import DeconvolvedComponent, UnitBeam
 from .Noise import NoiseComponent
 from .SED import tSZ
+from ..utils import sht
 
 __all__ = ['BaseILC', 'MinVarILC', 'MVtSZMaker']
 
@@ -155,12 +156,12 @@ class BaseILC:
 
         assert len(Maps) == self.Nfreq, f"Running ILC with {self.Nfreq} but only {len(Maps)} provided."
         NSIDE = hp.npix2nside(Maps.shape[1]); assert self.lmax >= 2*NSIDE, f"You must set lmax ({self.lmax}) >= NSIDE ({NSIDE})" 
-        Maps  = [hp.map2alm(m, lmax = self.lmax, use_pixel_weights = True) for m in Maps] #Step 1: Map to alms
+        Maps  = [sht.map2alm(m, lmax = self.lmax) for m in Maps] #Step 1: Map to alms
         wgts  = self.gen_weights(**wgt_kwargs) #Step 1: Make weights per ell per frequency
 
         Maps  = [hp.almxfl(m, w) for m, w in zip(Maps, wgts)] #Step 2: Add ell-dep, freq-dep weights to maps
         Maps  = np.sum(Maps, axis = 0) #Step 3: sum alms together (equivalent to summing real-space maps together)
-        Maps  = hp.alm2map(Maps, NSIDE, lmax = self.lmax) #Step 4: Convert to real-space
+        Maps  = sht.alm2map(Maps, NSIDE, lmax = self.lmax) #Step 4: Convert to real-space
 
         return Maps #This is just a single map :P
 

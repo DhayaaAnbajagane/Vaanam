@@ -2,6 +2,8 @@
 import numpy as np
 import healpy as hp
 
+from . import sht
+
 from astropy.cosmology import Flatw0waCDM, units as cosmo_u
 from astropy import units as u
 
@@ -19,10 +21,10 @@ def kappa_to_shear(kappaE, kappaB, lmax = None):
     ell, emm = hp.Alm.getlm(lmax=lmax)
 
     with np.errstate(invalid = 'ignore', divide = 'ignore'):
-        alms   = hp.map2alm(kappaE, lmax=lmax, pol=False, use_pixel_weights = True, iter = 0)
+        alms   = sht.map2alm(kappaE, lmax=lmax, pol=False)
         kalmsE = alms/(ell * (ell + 1.) / (ell + 2.) / (ell - 1)) ** 0.5
 
-        alms   = hp.map2alm(kappaB, lmax=lmax, pol=False, use_pixel_weights = True, iter = 0)
+        alms   = sht.map2alm(kappaB, lmax=lmax, pol=False)
         kalmsB = alms/(ell * (ell + 1.) / (ell + 2.) / (ell - 1)) ** 0.5
 
     #Set monopole terms to 0
@@ -30,7 +32,7 @@ def kappa_to_shear(kappaE, kappaB, lmax = None):
     kalmsB[ell == 0] = 0.0
 
     #First entry of kalmsE is a dummy entry. Just need 2nd two entries of E and B modes
-    _, gamma1, gamma2 = hp.alm2map([kalmsE,kalmsE,kalmsB], nside = NSIDE, lmax  = lmax, pol=True)
+    _, gamma1, gamma2 = sht.alm2map([kalmsE,kalmsE,kalmsB], nside = NSIDE, lmax  = lmax, pol=True)
 
     return gamma1, gamma2
 
@@ -47,7 +49,7 @@ def shear_to_kappa(gamma1, gamma2, lmax = None):
 
     KQU_masked_maps = [gamma1, gamma1, gamma2] #First entry is a dummy. Need only 2nd and 3rd.
 
-    alms = hp.map2alm(KQU_masked_maps, lmax=lmax, pol=True)
+    alms = sht.map2alm(KQU_masked_maps, lmax=lmax, pol=True)
     ell, emm = hp.Alm.getlm(lmax=lmax)
 
     with np.errstate(invalid = 'ignore', divide = 'ignore'):
@@ -58,8 +60,8 @@ def shear_to_kappa(gamma1, gamma2, lmax = None):
     almsE[ell < 2] = 0.0
     almsB[ell < 2] = 0.0
 
-    E_map = hp.alm2map(almsE, nside = NSIDE, lmax = lmax, pol=False)
-    B_map = hp.alm2map(almsB, nside = NSIDE, lmax = lmax, pol=False)
+    E_map = sht.alm2map(almsE, nside = NSIDE, lmax = lmax, pol=False)
+    B_map = sht.alm2map(almsB, nside = NSIDE, lmax = lmax, pol=False)
     
     return E_map, B_map
 

@@ -25,6 +25,9 @@ dependencies = [
 ]
 dynamic = ["version"]
 
+[project.optional-dependencies]
+fast = ["ducc0"]   #faster spherical-harmonic transforms, see Vaanam.utils.sht
+
 [project.urls]
 Homepage   = "https://github.com/DhayaaAnbajagane/Vaanam"
 Repository = "https://github.com/DhayaaAnbajagane/Vaanam"

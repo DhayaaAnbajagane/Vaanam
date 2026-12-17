@@ -6,7 +6,7 @@ from astropy import units as u
 import itertools, os, gc
 import numba as nb
 
-from ..utils import BaseMemmapParallel
+from ..utils import BaseMemmapParallel, sht
 from .Kappa import kappa_prefactor
 from . import _raytrace_kernels as K
 
@@ -220,23 +220,23 @@ def derivative_maps(psi_lm, nside, lmax, rank, out = None, row = 0):
 
     #Real and imaginary parts of the contractions, in the order of _inversion(rank)
     if rank == 1:
-        re, im = hp.alm2map_spin([alms[0], zero], nside, 1, lmax)
+        re, im = sht.alm2map_spin([alms[0], zero], nside, 1, lmax)
         vals = [re, im]
     elif rank == 2:
-        S0, re, im = hp.alm2map([alms[1], alms[0], zero], nside, lmax = lmax, pol = True)   #spin 0 and spin 2 in one transform
+        S0, re, im = sht.alm2map([alms[1], alms[0], zero], nside, lmax = lmax, pol = True)   #spin 0 and spin 2 in one transform
         vals = [-re, -im, S0]
     elif rank == 3:
-        re3, im3 = hp.alm2map_spin([alms[0], zero], nside, 3, lmax)
-        re1, im1 = hp.alm2map_spin([alms[1], zero], nside, 1, lmax)
+        re3, im3 = sht.alm2map_spin([alms[0], zero], nside, 3, lmax)
+        re1, im1 = sht.alm2map_spin([alms[1], zero], nside, 1, lmax)
         vals = [re3, im3, re1, im1]
     elif rank == 4:
-        re4, im4 = hp.alm2map_spin([alms[0], zero], nside, 4, lmax)
-        S0, re2, im2 = hp.alm2map([alms[2], alms[1], zero], nside, lmax = lmax, pol = True)
+        re4, im4 = sht.alm2map_spin([alms[0], zero], nside, 4, lmax)
+        S0, re2, im2 = sht.alm2map([alms[2], alms[1], zero], nside, lmax = lmax, pol = True)
         vals = [-re4, -im4, -re2, -im2, S0]
     else:
-        re5, im5 = hp.alm2map_spin([alms[0], zero], nside, 5, lmax)
-        re3, im3 = hp.alm2map_spin([alms[1], zero], nside, 3, lmax)
-        re1, im1 = hp.alm2map_spin([alms[2], zero], nside, 1, lmax)
+        re5, im5 = sht.alm2map_spin([alms[0], zero], nside, 5, lmax)
+        re3, im3 = sht.alm2map_spin([alms[1], zero], nside, 3, lmax)
+        re1, im1 = sht.alm2map_spin([alms[2], zero], nside, 1, lmax)
         vals = [re5, im5, re3, im3, re1, im1]
 
     if out is None:
@@ -455,7 +455,7 @@ class MakeRayTracedShells(BaseMemmapParallel):
         lmax     = 3 * nside_in - 1 if self.lmax is None else self.lmax
 
         pref   = self.kappa_pref_evaluated * self.comoving_center[index] * (1 + self.z_plane[index]) * self.dchi[index]
-        K_lm   = hp.map2alm(pref * np.asarray(density, dtype = np.float64), lmax = lmax, iter = 0, use_pixel_weights = True)
+        K_lm   = sht.map2alm(pref * np.asarray(density, dtype = np.float64), lmax = lmax)
         ell    = hp.Alm.getlm(lmax)[0]
         with np.errstate(divide = 'ignore', invalid = 'ignore'):
             psi_lm = np.where(ell > 0, -2 * K_lm / (ell * (ell + 1.)), 0)

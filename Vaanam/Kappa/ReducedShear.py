@@ -1,4 +1,4 @@
-from ..utils import BaseMemmapParallel, kappa_to_shear, shear_to_kappa
+from ..utils import BaseMemmapParallel, kappa_to_shear, shear_to_kappa, sht
 import numpy as np, healpy as hp
 import joblib
 import gc, os
@@ -171,14 +171,16 @@ class MakeBandLimitedShells(BaseMemmapParallel):
         np.save(path, kappa_shells); del kappa_shells; gc.collect()
 
         SAVEINT = np.random.randint(2**60)
+        backend = sht.get_backend() #Worker processes do not inherit the backend, so pass it on
 
         def add_RS(i):
             r"""Band-limit one shell and save the reconstructed map."""
             
             #Always use Emode = kappa, and Bmode = 0
             k      = np.load(path, mmap_mode = 'r')[i]
-            alm    = hp.map2alm(k, use_pixel_weights = True)
-            m_band = hp.alm2map(alm, nside = hp.npix2nside(k.size))
+            with sht.use_backend(backend):
+                alm    = sht.map2alm(k)
+                m_band = sht.alm2map(alm, nside = hp.npix2nside(k.size))
             rpath  = self.tmp_path + f'/tmp_shells_{SAVEINT}_RSshell_{i}.npy'
             np.save(rpath, m_band)
             

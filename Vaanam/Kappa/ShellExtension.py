@@ -5,7 +5,7 @@ from scipy import interpolate
 from astropy.cosmology import Flatw0waCDM
 from astropy import units as u
 
-from ..utils import lognormal_gaussian_cl
+from ..utils import lognormal_gaussian_cl, sht
 
 __all__ = ['ConditionalLognormalShells']
 
@@ -279,7 +279,7 @@ class ConditionalLognormalShells(object):
                 warnings.warn(f"Base shell {j} has {np.sum(bad)} pixels with delta <= -shift. Clipping before the log transform.")
                 arg[bad] = np.min(arg[~bad])
             gj = np.log(arg)
-            alms[j]    = hp.map2alm(gj - np.mean(gj), lmax = lmax, iter = 0, use_pixel_weights = True)
+            alms[j]    = sht.map2alm(gj - np.mean(gj), lmax = lmax)
             alms[j][0] = 0
             del arg, gj
 
@@ -296,7 +296,7 @@ class ConditionalLognormalShells(object):
             a_s    = mean + sig / np.sqrt(2) * noise
             a_s[0] = 0
 
-            g_s   = hp.alm2map(a_s, nside, lmax = lmax)
+            g_s   = sht.alm2map(a_s, nside, lmax = lmax)
             delta = self.shift[s] * np.expm1(g_s - sigma2[n] / 2)
 
             #Keep only what later windows need

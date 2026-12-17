@@ -1,4 +1,4 @@
-from . import Base, lensing, mapops, pkdgrav, Transfer, sampling, rockstar, erosita, lognormal, shellspectra
+from . import Base, lensing, mapops, pkdgrav, Transfer, sampling, rockstar, erosita, lognormal, shellspectra, sht
 from .Base      import *
 from .lensing   import *
 from .mapops    import *

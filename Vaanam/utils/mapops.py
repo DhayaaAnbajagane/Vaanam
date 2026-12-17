@@ -4,6 +4,7 @@ import healpy as hp
 import joblib
 
 from ..utils.Base import BaseMemmapParallel
+from . import sht
 
 
 __all__ = ['RotateMaps', 'rotate_like_des', 'rotate_map', 'MakeGaussMaps']
@@ -302,6 +303,6 @@ class MakeGaussMaps:
         maps = np.zeros([self.Nmaps, hp.nside2npix(self.NSIDE)], dtype = np.float64)
 
         for i in range(self.Nmaps):
-            maps[i] = hp.alm2map(alms[i], nside=self.NSIDE, lmax = self.lmax)
+            maps[i] = sht.alm2map(alms[i], nside=self.NSIDE, lmax = self.lmax)
 
         return maps
