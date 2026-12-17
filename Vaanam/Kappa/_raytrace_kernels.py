@@ -26,7 +26,7 @@ _NSTATE = 14
 
 
 
-@nb.njit(inline = 'always', cache = True)
+@nb.njit(cache = True)
 def vec2pix_ring(nside, x, y, z):
     r"""HEALPix ring-scheme pixel containing the unit vector ``(x, y, z)`` (as ``healpy.vec2pix``)."""
 
@@ -62,7 +62,7 @@ def vec2pix_ring(nside, x, y, z):
     return 12 * nside * nside - 2 * ir * (ir + 1) + ip
 
 
-@nb.njit(inline = 'always', cache = True)
+@nb.njit(cache = True)
 def pix2vec_ring(nside, pix):
     r"""Unit vector of the centre of a HEALPix ring-scheme pixel (as ``healpy.pix2vec``)."""
 
@@ -102,7 +102,7 @@ def pix2vec_ring(nside, pix):
     return sth * np.cos(phi), sth * np.sin(phi), z
 
 
-@nb.njit(inline = 'always', cache = True)
+@nb.njit(cache = True)
 def nearest_pixel(nside, vx, vy, vz):
     r"""
     HEALPix pixel whose centre is nearest to the unit vector ``(vx, vy, vz)``.
@@ -151,14 +151,14 @@ def _pix2vec_many(nside, pix):
     return out
 
 
-@nb.njit(inline = 'always', cache = True)
+@nb.njit(cache = True)
 def _frame(x, y, z):
     r = np.sqrt(x * x + y * y)
     c, s = x / r, y / r
     return z * c, z * s, -r, -s, c, 0.
 
 
-@nb.njit(inline = 'always', cache = True)
+@nb.njit(cache = True)
 def _eval_taylor(M, j, px, py, pz, vx, vy, vz, order):
     r"""
     Nearest-pixel Taylor expansion of the deflection and shear matrix.
@@ -227,7 +227,7 @@ def _eval_taylor(M, j, px, py, pz, vx, vy, vz, order):
     return a_t, a_p, U_tt, U_tp, U_pp, tx, ty, tz, fx, fy, fz
 
 
-@nb.njit(inline = 'always', cache = True)
+@nb.njit(cache = True)
 def _project(a_t, a_p, U_tt, U_tp, U_pp, tx, ty, tz, fx, fy, fz, rtx, rty, rtz, rfx, rfy, rfz):
     r"""Project a vector and a symmetric tensor from the basis at a pixel to the basis at the ray."""
 
@@ -400,7 +400,7 @@ def step(S, M, nside_maps, pix, w, pvec, f, g, mode, order):
         S[i, 13] += rho
 
 
-@nb.njit(inline = 'always', cache = True)
+@nb.njit(cache = True)
 def _taylor_component(M, j, off, r_lo, r_hi, nfree, nphi_free, x, y):
     r"""
     Taylor expansion of one component of the ``nfree``-th derivative of a scalar field.
@@ -473,3 +473,32 @@ def remap_taylor(theta, phi, rotation, M, nside, offT, nT, offE, offB, nP, pol, 
             c, s = np.cos(2. * rotation[i]), np.sin(2. * rotation[i])
             out[1, i] = c * Qv + s * Uv
             out[2, i] = -s * Qv + c * Uv
+
+
+def _warmup():
+    r"""
+    Compile the kernels on tiny inputs at import, so the first real call does
+    not pay the compilation. Compiled code is cached on disk, so this takes a
+    few seconds only after an install or a change to this file. Set the
+    environment variable ``VAANAM_NUMBA_WARMUP=0`` to skip it.
+    """
+    npix = 12
+    pvec = np.zeros((npix, 3)); pvec[:, 2] = 1.
+    for k in range(npix): pvec[k] = pix2vec_ring(1, k)
+    S    = np.zeros((npix, _NSTATE))
+    init_state(S, pvec)
+    d1   = np.zeros(npix)
+    record(S, d1, d1, d1, d1, d1, d1, d1, np.ones(6, dtype = np.bool_))
+    M    = np.zeros((20, npix), dtype = np.float32)
+    z, o, zv = np.zeros((1, 1), dtype = np.int64), np.ones((1, 1)), np.zeros((1, 1, 3))
+    step(S, M, 1, z, o, zv, 1., 0., 2, 3)
+    step(S, np.zeros((0, 0), dtype = np.float32), 1, z, o, zv, 1., 0., 2, 3)
+    for n in range(2, 7):
+        combine(np.eye(n), tuple(np.zeros(npix) for _ in range(n)), M, 0)
+    off = np.zeros(6, dtype = np.int64)
+    remap_taylor(np.ones(npix), np.ones(npix), d1, M, 1, off, 3, off, off, 3, True, np.zeros((3, npix)))
+
+
+import os as _os
+if _os.environ.get('VAANAM_NUMBA_WARMUP', '1') != '0':
+    _warmup()
