@@ -156,3 +156,56 @@ def test_shell_cls_ccl_adjacent_correlation():
     assert np.all(cls[:, 0, 2:] > 0)
     assert 0.05 < rho[30] < 0.5     #adjacent shells are correlated on large scales
     assert np.all(np.abs(rho[2:]) < 1)
+
+
+def test_derivative_maps_match_normal_coordinate_derivatives():
+    """Symmetrised covariant derivatives from spin transforms vs a polynomial fit in geodesic normal coordinates."""
+    from math import factorial
+    from scipy.special import sph_harm
+    from Vaanam.Kappa.RayTracing import derivative_maps, _local_frame
+
+    lmax, nside = 5, 8
+    rng  = np.random.default_rng(3)
+    L, M = hp.Alm.getlm(lmax)
+    psi  = rng.standard_normal(L.size) + 1j * rng.standard_normal(L.size); psi[M == 0] = psi[M == 0].real; psi[L == 0] = 0
+
+    def psi_at(th, ph):
+        out = 0
+        for i in range(L.size):
+            t = psi[i] * sph_harm(M[i], L[i], ph, th)
+            out = out + (t.real if M[i] == 0 else 2 * t.real)
+        return out
+
+    g    = np.linspace(-0.04, 0.04, 13); X, Y = [a.ravel() for a in np.meshgrid(g, g)]
+    deg  = 9; terms = [(i, j) for i in range(deg + 1) for j in range(deg + 1 - i)]
+    A    = np.stack([X**i * Y**j for i, j in terms], 1)
+    for pix in [50, 400]:
+        p = np.array(hp.pix2vec(nside, pix)); et, ep = [e[0] for e in _local_frame(p[None])]
+        s = np.hypot(X, Y); t = (X[:, None] * et + Y[:, None] * ep) / np.where(s > 0, s, 1)[:, None]
+        v = np.cos(s)[:, None] * p + np.sin(s)[:, None] * t
+        c = np.linalg.lstsq(A, psi_at(*hp.vec2ang(v)), rcond = None)[0]
+        D = {tm: c[k] * factorial(tm[0]) * factorial(tm[1]) for k, tm in enumerate(terms)}
+        for rank in [1, 2, 3, 4, 5]:
+            T   = derivative_maps(psi, nside, lmax, rank)[:, pix]
+            ref = np.array([D[(rank - k, k)] for k in range(rank + 1)])
+            assert np.allclose(T, ref, rtol = 0, atol = 1e-4 * np.abs(ref).max())
+
+
+def test_raytrace_taylor_has_no_interpolation_smoothing(tmp_path):
+    """One lens plane, rays on a grid twice as fine as the lens maps: the Born convergence is exact at every ray."""
+    nside, nside_maps, lmax = 64, 32, 64
+    z_edges = np.array([0.0, 0.5, 1.0])
+    dens    = np.zeros((2, hp.nside2npix(nside)))
+    dens[0] = _lognormal_shells(nside, 1, amp = 0.03)[0]
+    dens[0] = hp.alm2map(hp.map2alm(dens[0], lmax = lmax, iter = 3), nside, lmax = lmax, verbose = False)
+    born = vnm.Kappa.MakeKappaShells(OM, H, -1, 0, z_edges, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0).process(dens.copy())[1]
+
+    err = {}
+    for interp, order in [('taylor', 2), ('bilinear', 0)]:
+        RT  = vnm.Kappa.MakeRayTracedShells(OM, H, -1, 0, z_edges, nside, lmax = lmax, nside_maps = nside_maps, interp = interp,
+                                            interp_order = order, source_shells = [1], n_jobs = 2, tmp_path = str(tmp_path), verbose = 0)
+        err[interp] = np.std(RT.process(dens)['kappa'][0] - born) / np.std(born)
+
+    #Residuals are at the band limit, l = 2 * nside_maps; bilinear interpolation is ~10x worse
+    assert err['taylor'] < 0.02
+    assert err['taylor'] < 0.15 * err['bilinear']

@@ -3,12 +3,14 @@ import healpy as hp
 from scipy import interpolate
 from astropy.cosmology import Flatw0waCDM
 from astropy import units as u
-import joblib, os, gc
+import itertools, os, gc
+import numba as nb
 
 from ..utils import BaseMemmapParallel
 from .Kappa import kappa_prefactor
+from . import _raytrace_kernels as K
 
-__all__ = ['MakeRayTracedShells', 'shell_redshifts', 'move_on_sphere']
+__all__ = ['MakeRayTracedShells', 'shell_redshifts', 'move_on_sphere', 'derivative_maps']
 
 #Columns of the per-ray state array
 _POS   = slice(0, 3)   #unit vector of the ray position on the current plane
@@ -143,147 +145,121 @@ def _rotate(R_c, R_s, M):
     return out
 
 
-def _raytrace_chunk(start, stop, NSIDE, state_path, init, record, maps, step):
+def _spin_factor(ell, s):
+    r""":math:`\sqrt{(\ell+s)!/(\ell-s)!}`, zero for :math:`\ell < s`."""
+    out = np.ones_like(ell)
+    for k in range(-s + 1, s + 1): out = out * (ell + k)
+    return np.sqrt(np.clip(out, 0, None))
+
+
+def _contract_weights(rank, nconj):
+    r"""Weights :math:`w_k` with :math:`T(m, \ldots, \bar{m}, \ldots) = \sum_k w_k T_k`, :math:`m = (1, i)`."""
+    w = np.zeros(rank + 1, dtype = np.complex128)
+    for idx in itertools.product([0, 1], repeat = rank):
+        val = 1
+        for n, a in enumerate(idx):
+            val *= 1 if a == 0 else (-1j if n >= rank - nconj else 1j)
+        w[sum(idx)] += val
+    return w
+
+
+def derivative_maps(psi_lm, nside, lmax, rank, out = None, row = 0):
     r"""
-    Process the rays ``[start, stop)`` for one plane of the recurrence.
+    Symmetrised covariant derivatives of a scalar field on HEALPix pixels.
+
+    The rank-:math:`r` derivative :math:`\nabla^r\psi` is a symmetric
+    tensor; its components in the local :math:`(\hat{\theta},
+    \hat{\phi})` basis are returned ordered by the number :math:`k` of
+    :math:`\phi` indices. They are obtained exactly from spin-weighted
+    transforms of :math:`\psi_{\ell m}`: contracting with :math:`m =
+    \hat{\theta} + i\hat{\phi}` and :math:`\bar{m}` gives spin-:math:`s`
+    fields
+
+    .. math::
+
+        \nabla^r\psi(m^{r - j}, \bar{m}^{j}) = (-1)^{s+1}\,{}_{s}\mathcal{Y}\left[
+        \sqrt{\tfrac{(\ell+s)!}{(\ell-s)!}}\, P_{r,j}(\ell)\,\psi_{\ell m}\right],
+        \qquad s = r - 2j,
+
+    where :math:`P_{r,j}` are polynomials in :math:`\nabla^2 = -\ell(\ell+1)`
+    that include the curvature terms of the unit sphere: :math:`1` for
+    :math:`j = 0`, :math:`\nabla^2` (rank 2), :math:`\nabla^2 + 2/3`
+    (rank 3), :math:`\nabla^2 + 2` and :math:`\nabla^4 + \tfrac{2}{3}
+    \nabla^2` (rank 4), and :math:`\nabla^2 + 4` and :math:`\nabla^4 +
+    2\nabla^2 + \tfrac{8}{5}` (rank 5). The sign is :math:`+1` for spin 0. These were fixed
+    against direct derivatives in geodesic normal coordinates.
 
     Parameters
     ----------
-    start, stop : int
-        Ray (= output pixel) index range.
-    NSIDE : int
-        HEALPix resolution of the ray grid.
-    state_path : str
-        Path to the memory-mapped ray state.
-    init : bool
-        Whether to initialise the rays at the pixel centres.
-    record : tuple or None
-        ``(index, {name: path})`` of a source plane at which to write outputs.
-    maps : tuple or None
-        ``(path, nside, interp)`` of the deflection/shear maps of a lens
-        plane, or ``None`` for a plane without deflection.
-    step : tuple or None
-        ``(f, g)`` coefficients of the recurrence to the next plane, or
-        ``None`` if there is no next plane.
+    psi_lm : numpy.ndarray
+        Harmonic coefficients of the field, in healpy ordering.
+    nside : int
+        HEALPix resolution of the output maps.
+    lmax : int
+        Maximum multipole of ``psi_lm``.
+    rank : {1, 2, 3, 4, 5}
+        Order of the derivative.
+    out : numpy.ndarray, optional
+        Array of shape ``(n, n_pix)`` to write the components into, at rows
+        ``row`` to ``row + rank``.
+    row : int, optional
+        First row of ``out`` to write.
+
+    Returns
+    -------
+    T : numpy.ndarray
+        Components with shape ``(rank + 1, n_pix)``, or ``out`` if given.
     """
 
-    state = np.load(state_path, mmap_mode = 'r+')
+    ell = hp.Alm.getlm(lmax)[0].astype(np.float64)
+    lap = -ell * (ell + 1)
+    one = np.ones_like(ell)
+    polys = {1: [one], 2: [one, lap], 3: [one, lap + 2. / 3.], 4: [one, lap + 2., lap**2 + 2. / 3. * lap],
+             5: [one, lap + 4., lap**2 + 2. * lap + 8. / 5.]}[rank]
+    alms  = [poly * _spin_factor(ell, rank - 2 * j) * psi_lm for j, poly in enumerate(polys)]
+    zero  = np.zeros_like(psi_lm)
 
-    if init:
-        S = np.zeros((stop - start, _NSTATE))
-        S[:, _POS]   = np.stack(hp.pix2vec(NSIDE, np.arange(start, stop)), axis = 1)
-        S[:, _APREV] = [1, 0, 0, 1]
-        S[:, _ACURR] = [1, 0, 0, 1]
+    #Real and imaginary parts of the contractions, in the order of _inversion(rank)
+    if rank == 1:
+        re, im = hp.alm2map_spin([alms[0], zero], nside, 1, lmax)
+        vals = [re, im]
+    elif rank == 2:
+        S0, re, im = hp.alm2map([alms[1], alms[0], zero], nside, lmax = lmax, pol = True)   #spin 0 and spin 2 in one transform
+        vals = [-re, -im, S0]
+    elif rank == 3:
+        re3, im3 = hp.alm2map_spin([alms[0], zero], nside, 3, lmax)
+        re1, im1 = hp.alm2map_spin([alms[1], zero], nside, 1, lmax)
+        vals = [re3, im3, re1, im1]
+    elif rank == 4:
+        re4, im4 = hp.alm2map_spin([alms[0], zero], nside, 4, lmax)
+        S0, re2, im2 = hp.alm2map([alms[2], alms[1], zero], nside, lmax = lmax, pol = True)
+        vals = [-re4, -im4, -re2, -im2, S0]
     else:
-        S = np.array(state[start:stop])
+        re5, im5 = hp.alm2map_spin([alms[0], zero], nside, 5, lmax)
+        re3, im3 = hp.alm2map_spin([alms[1], zero], nside, 3, lmax)
+        re1, im1 = hp.alm2map_spin([alms[2], zero], nside, 1, lmax)
+        vals = [re5, im5, re3, im3, re1, im1]
 
-    pos      = S[:, _POS]
-    e_t, e_p = _local_frame(pos)
+    if out is None:
+        out, row = np.empty((rank + 1, hp.nside2npix(nside))), 0
+    K.combine(_inversion(rank), tuple(np.ascontiguousarray(v, dtype = np.float64) for v in vals), out, row)
 
-    #----------------------------------------
-    # Record source-plane quantities
-    #----------------------------------------
-    if record is not None:
+    return out
 
-        idx, paths = record
 
-        #Express the output index in the parallel-transported observer frame
-        A = _rotate(np.cos(S[:, _ROT]), -np.sin(S[:, _ROT]), S[:, _ACURR])
+_INV = {}
+def _inversion(rank):
+    r"""Matrix taking the real and imaginary parts of the contractions to the tensor components."""
+    if rank not in _INV:
+        rows = []
+        for nconj in range(rank // 2 + 1):
+            w = _contract_weights(rank, nconj)
+            rows += [w.real] if rank == 2 * nconj else [w.real, w.imag]
+        _INV[rank] = np.linalg.inv(np.array(rows))
+    return _INV[rank]
 
-        vals = {'kappa'    : 1 - 0.5 * (A[:, 0] + A[:, 3]),
-                'gamma1'   : 0.5 * (A[:, 3] - A[:, 0]),
-                'gamma2'   : -0.5 * (A[:, 1] + A[:, 2]),
-                'omega'    : 0.5 * (A[:, 1] - A[:, 2]),
-                'rotation' : S[:, _ROT]}
 
-        for name, path in paths.items():
-            out = np.load(path, mmap_mode = 'r+')
-            if name == 'beta':
-                theta, phi = hp.vec2ang(pos)
-                out[idx, 0, start:stop] = theta
-                out[idx, 1, start:stop] = phi
-            else:
-                out[idx, start:stop] = vals[name]
-            out.flush(); del out
-
-    #----------------------------------------
-    # Propagate to the next plane
-    #----------------------------------------
-    if step is not None:
-
-        f, g = step
-        n    = stop - start
-
-        if maps is not None:
-
-            path, nside_map, interp = maps
-            M = np.load(path, mmap_mode = 'r')
-            theta, phi = hp.vec2ang(pos)
-
-            if interp == 'bilinear':
-                pix, w = hp.get_interp_weights(nside_map, theta, phi)
-            elif interp == 'ngp':
-                pix, w = hp.ang2pix(nside_map, theta, phi)[None], np.ones((1, n))
-            else:
-                raise ValueError(f"Unknown interpolation {interp}")
-
-            #The maps hold components in the local (theta, phi) basis of each map pixel.
-            #Each neighbour's vector/tensor is projected onto the basis at the ray,
-            #P[a, c] = e_a(ray) . e_c(pixel), which is the same as interpolating the
-            #Cartesian components and avoids the coordinate singularity at the poles.
-            a_loc = np.zeros((n, 2))
-            U     = np.zeros((n, 4))
-            for k in range(pix.shape[0]):
-                nt, npf = _local_frame(np.stack(hp.pix2vec(nside_map, pix[k]), axis = 1))
-                P_tt, P_tp = np.sum(e_t * nt, 1), np.sum(e_t * npf, 1)
-                P_pt, P_pp = np.sum(e_p * nt, 1), np.sum(e_p * npf, 1)
-                a_t, a_p, U_tt, U_tp, U_pp = (np.asarray(M[c, pix[k]], dtype = np.float64) for c in range(5))
-
-                a_loc[:, 0] += w[k] * (P_tt * a_t + P_tp * a_p)
-                a_loc[:, 1] += w[k] * (P_pt * a_t + P_pp * a_p)
-
-                #P U P^T, row-major
-                X_tt, X_tp = P_tt * U_tt + P_tp * U_tp, P_tt * U_tp + P_tp * U_pp
-                X_pt, X_pp = P_pt * U_tt + P_pp * U_tp, P_pt * U_tp + P_pp * U_pp
-                U[:, 0] += w[k] * (X_tt * P_tt + X_tp * P_tp)
-                U[:, 1] += w[k] * (X_tt * P_pt + X_tp * P_pp)
-                U[:, 2] += w[k] * (X_pt * P_tt + X_pp * P_tp)
-                U[:, 3] += w[k] * (X_pt * P_pt + X_pp * P_pp)
-
-            del M
-
-        else:
-            U     = np.zeros((n, 4))
-            a_loc = np.zeros((n, 2))
-
-        #Recurrence (Hilbert et al. 2009; Schneider 2016) for the angular
-        #displacement and the distortion matrix
-        A_prev, A_curr = S[:, _APREV], S[:, _ACURR]
-
-        d_new = (f - 1) * S[:, _D] - g * a_loc
-
-        UA = np.stack([U[:, 0] * A_curr[:, 0] + U[:, 1] * A_curr[:, 2],
-                       U[:, 0] * A_curr[:, 1] + U[:, 1] * A_curr[:, 3],
-                       U[:, 2] * A_curr[:, 0] + U[:, 3] * A_curr[:, 2],
-                       U[:, 2] * A_curr[:, 1] + U[:, 3] * A_curr[:, 3]], axis = 1)
-
-        A_new = (1 - f) * A_prev + f * A_curr - g * UA
-
-        #Move along the great circle defined by d_new, and parallel transport
-        #the local basis (Becker 2013) so A and d stay in the local frame
-        pos_new, rho = move_on_sphere(pos, d_new, e_t, e_p)
-        c, sn = np.cos(rho), np.sin(rho)
-
-        S[:, _POS]   = pos_new
-        S[:, _D]     = np.stack([c * d_new[:, 0] - sn * d_new[:, 1], sn * d_new[:, 0] + c * d_new[:, 1]], axis = 1)
-        S[:, _APREV] = _rotate(c, sn, A_curr)
-        S[:, _ACURR] = _rotate(c, sn, A_new)
-        S[:, _ROT]  += rho
-
-    state[start:stop] = S
-    state.flush()
-
-    return start
+_INTERP = {'ngp' : 0, 'bilinear' : 1, 'taylor' : 2}
 
 
 class MakeRayTracedShells(BaseMemmapParallel):
@@ -316,12 +292,15 @@ class MakeRayTracedShells(BaseMemmapParallel):
         K^n = \frac{3\Omega_{\rm m}H_0^2}{2c^2}\,\chi^n (1 + z^n)\,
         \Delta\chi^n\,\delta^n.
 
-    They are interpolated at the (deflected) ray positions, and the ray
-    displacement and distortion matrix are parallel transported to the local
-    :math:`(\hat{\theta}, \hat{\phi})` basis whenever a ray moves. To avoid
-    the coordinate singularity at the poles, the vectors and tensors of the
-    neighbouring map pixels are projected onto the local basis at the ray
-    before being combined.
+    By default they are evaluated at each ray with a Taylor expansion about
+    the nearest pixel of the lens maps, using exact higher derivatives of
+    :math:`\psi` from spin-weighted transforms (see :func:`derivative_maps`).
+    Unlike bilinear interpolation, this does not smooth the lensing field.
+    The ray displacement and distortion matrix are parallel transported to
+    the local :math:`(\hat{\theta}, \hat{\phi})` basis whenever a ray moves,
+    and lens-map values are projected onto the basis at the ray, which avoids
+    the coordinate singularity at the poles. The per-ray work runs in
+    parallel numba kernels.
 
     Sources are placed at the outer edge of the requested shells, and at any
     additional redshifts (e.g. :math:`z_* \approx 1100` for CMB lensing).
@@ -340,20 +319,28 @@ class MakeRayTracedShells(BaseMemmapParallel):
         Maximum multipole of the lensing potential. Defaults to
         ``3 * nside - 1`` of the density shells.
     nside_maps : int, optional
-        HEALPix resolution at which the deflection and shear maps are
-        synthesised from their harmonic coefficients. Defaults to the
-        resolution of the density shells. A finer grid (e.g. ``2 * NSIDE``
-        or more) reduces the smoothing from bilinear interpolation, which
-        depends only on :math:`\ell/N_{\rm side}` of these maps.
-    interp : {'bilinear', 'ngp'}, optional
-        Interpolation of the deflection and shear maps at the ray positions.
-        ``'bilinear'`` (as in Broxterman et al. 2024) smooths the maps once
-        rays sit at arbitrary positions within pixels, with a power transfer
-        that depends only on :math:`\ell/N_{\rm side}` of the lens maps:
-        about 0.4, 1.5 and 6 per cent suppression at :math:`\ell/N_{\rm
-        side} = 1/8, 1/4` and :math:`1/2`. Use ``nside_maps`` to push this
-        beyond the multipoles of interest. ``'ngp'`` has no smoothing but is
-        only accurate when deflections are small compared to the pixels.
+        HEALPix resolution of the lens maps. Defaults to ``NSIDE``, so that
+        rays start at the centres of the map pixels.
+    interp : {'taylor', 'bilinear', 'ngp'}, optional
+        Evaluation of the lens maps at the rays. ``'taylor'`` expands about
+        the nearest map pixel to order ``interp_order`` and has no smoothing.
+        For rays a full pixel away from a pixel centre and ``nside_maps =
+        NSIDE``, the convergence transfer is within 0.1 per cent of unity up
+        to :math:`\ell = N_{\rm side}` and 0.5 per cent at :math:`2N_{\rm
+        side}` with ``interp_order = 3``; order 2 is about 25 per cent faster
+        and within 0.5 per cent up to :math:`N_{\rm side}`, rising to 2 per
+        cent at :math:`2N_{\rm side}`.
+        ``'bilinear'`` (as in Broxterman et al. 2024) averages the 4
+        neighbouring pixels, which smooths the field by an amount that
+        depends on :math:`\ell/N_{\rm side}` of the lens maps (about 1.5, 6
+        and 22 per cent in power at :math:`\ell/N_{\rm side} = 1/4, 1/2` and
+        1). ``'ngp'`` uses the nearest pixel value.
+    interp_order : {0, 1, 2, 3}, optional
+        Order of the Taylor expansion of the shear matrix; the deflection is
+        expanded to one order higher. Order ``n`` needs derivatives of
+        :math:`\psi` up to order ``n + 2``: 14 lens maps per plane for order
+        2 and 20 for order 3. Order 1 overestimates the small-scale power and
+        is not recommended.
     source_shells : 'all', None or array_like, optional
         Indices of the shells whose outer edges are source planes.
     z_sources : array_like, optional
@@ -369,39 +356,37 @@ class MakeRayTracedShells(BaseMemmapParallel):
     iter : int, optional
         Number of iterations of :func:`healpy.map2alm`.
     map_dtype : numpy dtype, optional
-        Precision of the stored deflection and shear maps. The ray state is
-        always double precision.
-    chunk_size : int, optional
-        Rays per parallel task. Defaults to an even split into
-        ``4 * n_jobs`` tasks, with at least ``2**16`` rays each.
-    n_jobs, tmp_path, max_nbytes, verbose
+        Precision of the lens maps. The ray state is always double precision.
+    in_memory : bool, optional
+        Keep the ray state (14 doubles per ray) in memory. If ``False`` it is
+        memory mapped from a file in ``tmp_path``.
+    n_jobs : int, optional
+        Number of threads of the numba kernels.
+    tmp_path, max_nbytes, verbose
         Passed to :class:`BaseMemmapParallel`.
-
-    Notes
-    -----
-    The ray state (14 doubles per ray) is kept in a memory-mapped file in
-    ``tmp_path``, so the memory footprint is dominated by the harmonic
-    transforms of a single plane.
     """
 
-    def __init__(self, OmegaM, h, w0, wa, z_bin_edges, NSIDE, lmax = None, nside_maps = None, interp = 'bilinear', source_shells = 'all',
-                 z_sources = None, outputs = ('kappa',), z_shell = 'inner', iter = 3, map_dtype = np.float32, chunk_size = None,
-                 n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
+    def __init__(self, OmegaM, h, w0, wa, z_bin_edges, NSIDE, lmax = None, nside_maps = None, interp = 'taylor', interp_order = 3,
+                 source_shells = 'all', z_sources = None, outputs = ('kappa',), z_shell = 'inner', iter = 3, map_dtype = np.float32,
+                 in_memory = True, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         super().__init__(n_jobs, tmp_path, max_nbytes, verbose)
 
         for o in outputs: assert o in _OUTPUTS, f"Unknown output {o}. Choose from {_OUTPUTS}"
+        assert interp in _INTERP, f"Unknown interpolation {interp}. Choose from {tuple(_INTERP)}"
+        assert interp_order in (0, 1, 2, 3), "interp_order must be 0, 1, 2 or 3"
 
         self.cosmo_fiducial = Flatw0waCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
         self.z_bin_edges    = np.asarray(z_bin_edges, dtype = np.float64)
         self.NSIDE          = NSIDE
         self.lmax           = lmax
-        self.nside_maps     = nside_maps
+        self.nside_maps     = NSIDE if nside_maps is None else nside_maps
         self.interp         = interp
+        self.interp_order   = interp_order
         self.outputs        = tuple(outputs)
         self.iter           = iter
         self.map_dtype      = map_dtype
-        self.chunk_size     = chunk_size
+        self.in_memory      = in_memory
 
         z_sources  = np.atleast_1d(z_sources if z_sources is not None else []).astype(np.float64)
         z_max      = max(np.max(self.z_bin_edges), np.max(z_sources) if z_sources.size else 0)
@@ -444,9 +429,15 @@ class MakeRayTracedShells(BaseMemmapParallel):
         self.events = events[:last + 1]
 
 
-    def plane_maps(self, density, index, path):
+    @property
+    def max_rank(self):
+        r"""Highest derivative of the lensing potential needed by the interpolation."""
+        return 2 + self.interp_order if self.interp == 'taylor' else 2
+
+
+    def plane_maps(self, density, index):
         r"""
-        Compute the deflection and shear maps of one lens plane.
+        Derivative maps of the lensing potential of one lens plane.
 
         Parameters
         ----------
@@ -454,48 +445,51 @@ class MakeRayTracedShells(BaseMemmapParallel):
             Overdensity map :math:`\delta` of the shell.
         index : int
             Shell index, used for the lensing weight.
-        path : str
-            Output ``.npy`` path. The array has shape ``(5, n_pix)`` holding
-            :math:`(\alpha_\theta, \alpha_\phi, U_{\theta\theta},
-            U_{\theta\phi}, U_{\phi\phi})` in the local basis of each pixel.
 
         Returns
         -------
-        nside : int
-            HEALPix resolution of the maps.
+        maps : numpy.ndarray
+            Array of shape ``(n_comp, n_pix)`` at resolution ``nside_maps``
+            holding :math:`\nabla\psi, \nabla^2\psi, \ldots` up to
+            :attr:`max_rank`, in the local basis of each pixel (see
+            :func:`derivative_maps`).
         """
 
         nside_in = hp.npix2nside(len(density))
         lmax     = 3 * nside_in - 1 if self.lmax is None else self.lmax
-        nside    = nside_in if self.nside_maps is None else self.nside_maps
 
-        pref  = self.kappa_pref_evaluated * self.comoving_center[index] * (1 + self.z_plane[index]) * self.dchi[index]
-        K_lm  = hp.map2alm(pref * np.asarray(density, dtype = np.float64), lmax = lmax, iter = self.iter)
-
-        ell   = hp.Alm.getlm(lmax)[0]
+        pref   = self.kappa_pref_evaluated * self.comoving_center[index] * (1 + self.z_plane[index]) * self.dchi[index]
+        K_lm   = hp.map2alm(pref * np.asarray(density, dtype = np.float64), lmax = lmax, iter = self.iter)
+        ell    = hp.Alm.getlm(lmax)[0]
         with np.errstate(divide = 'ignore', invalid = 'ignore'):
             psi_lm = np.where(ell > 0, -2 * K_lm / (ell * (ell + 1.)), 0)
-            gE_lm  = np.where(ell > 1, K_lm * np.sqrt((ell + 2.) * (ell - 1.) / (ell * (ell + 1.))), 0)
+        K_mean = K_lm[0].real / np.sqrt(4 * np.pi)
+        del K_lm
 
-        #Reuse the file of the previous plane: re-creating it every plane is the dominant cost
-        shape = (5, hp.nside2npix(nside))
-        out   = np.load(path, mmap_mode = 'r+') if os.path.exists(path) else None
-        if out is None or out.shape != shape or out.dtype != np.dtype(self.map_dtype):
-            del out
-            out = np.lib.format.open_memmap(path, mode = 'w+', dtype = self.map_dtype, shape = shape)
+        maps = np.empty((sum(r + 1 for r in range(1, self.max_rank + 1)), hp.nside2npix(self.nside_maps)), dtype = self.map_dtype)
+        row  = 0
+        for rank in range(1, self.max_rank + 1):
+            derivative_maps(psi_lm, self.nside_maps, lmax, rank, out = maps, row = row)
+            row += rank + 1
 
-        #Deflection, alpha = grad psi
-        _, out[0], out[1] = hp.alm2map_der1(psi_lm, nside, lmax = lmax); del psi_lm
+        #The mean convergence of the plane has no lensing potential on the sphere, but is kept
+        #in the trace of U so that the convergence matches the Born sum of the density shells
+        maps[2] += K_mean
+        maps[4] += K_mean
 
-        #Shear matrix, U = [[K + g1, g2], [g2, K - g1]] in the (theta, phi) basis
-        K, g1, out[3] = hp.alm2map([K_lm, gE_lm, np.zeros_like(gE_lm)], nside, lmax = lmax, pol = True); del K_lm, gE_lm
-        out[2] = K + g1
-        out[4] = K - g1
-        del K, g1; gc.collect()
+        return maps
 
-        out.flush(); del out
 
-        return nside
+    def _bilinear_lookup(self, S):
+        r"""Bilinear neighbours and weights of each ray, and the unit vectors of those pixels."""
+
+        theta, phi = hp.vec2ang(S[:, 0:3])
+        pix, w = hp.get_interp_weights(self.nside_maps, theta, phi)
+        del theta, phi
+        pvec = np.empty(pix.shape + (3,))
+        for k in range(pix.shape[0]):
+            pvec[k] = np.stack(hp.pix2vec(self.nside_maps, pix[k]), axis = 1)
+        return np.ascontiguousarray(pix, dtype = np.int64), np.ascontiguousarray(w, dtype = np.float64), pvec
 
 
     def process(self, density_shells):
@@ -520,22 +514,31 @@ class MakeRayTracedShells(BaseMemmapParallel):
             deflected positions.
         """
 
-        NSIDE  = self.NSIDE
-        npix   = hp.nside2npix(NSIDE)
-        tag    = np.random.randint(2**60)
-        chunk  = self.chunk_size if self.chunk_size is not None else max(int(np.ceil(npix / (4 * self.n_jobs))), 2**16) #avoid tiny tasks
-        chunks = [(i, min(i + chunk, npix)) for i in range(0, npix, chunk)]
-        n_src  = self.chi_source.size
+        nb.set_num_threads(min(self.n_jobs, nb.config.NUMBA_NUM_THREADS))
 
-        state_path = self.tmp_path + '/tmp_raystate_%d.npy' % tag
-        maps_path  = self.tmp_path + '/tmp_raymaps_%d.npy'  % tag
-        np.lib.format.open_memmap(state_path, mode = 'w+', dtype = np.float64, shape = (npix, _NSTATE))
+        npix  = hp.nside2npix(self.NSIDE)
+        n_src = self.chi_source.size
 
-        out_paths = {}
-        for o in self.outputs:
-            out_paths[o] = self.tmp_path + '/tmp_rayout_%s_%d.npy' % (o, tag)
-            shape = (n_src, 2, npix) if o == 'beta' else (n_src, npix)
-            np.lib.format.open_memmap(out_paths[o], mode = 'w+', dtype = np.float64, shape = shape)
+        if self.in_memory:
+            S, state_path = np.empty((npix, _NSTATE)), None
+        else:
+            state_path = self.tmp_path + '/tmp_raystate_%d.npy' % np.random.randint(2**60)
+            S = np.lib.format.open_memmap(state_path, mode = 'w+', dtype = np.float64, shape = (npix, _NSTATE))
+
+        K.init_state(S, np.stack(hp.pix2vec(self.NSIDE, np.arange(npix)), axis = 1))
+
+        names = ['kappa', 'gamma1', 'gamma2', 'omega', 'rotation']
+        out   = {o : np.zeros((n_src, npix)) for o in names if o in self.outputs}
+        if 'beta' in self.outputs:
+            out['theta'], out['phi'] = np.zeros((n_src, npix)), np.zeros((n_src, npix))
+        want  = np.array([o in self.outputs for o in names + ['beta']])
+        dummy = np.zeros(1)
+
+        no_maps = np.zeros((0, 0), dtype = self.map_dtype)
+        no_pix  = np.zeros((1, 1), dtype = np.int64)
+        no_w    = np.ones((1, 1))
+        no_vec  = np.zeros((1, 1, 3))
+        mode    = _INTERP[self.interp]
 
         shells   = iter(density_shells)
         n_read   = 0
@@ -543,42 +546,33 @@ class MakeRayTracedShells(BaseMemmapParallel):
 
         for n, (chi_curr, kind, index) in enumerate(self.events):
 
-            maps = None
+            if kind == 'source':
+                rows = [out[o][index] if o in out else dummy for o in names + ['theta', 'phi']]
+                K.record(S, *rows, want)
+
+            if n + 1 == len(self.events):
+                break
+
+            chi_next = self.events[n + 1][0]
+            f = chi_curr / chi_next * (chi_next - chi_prev) / (chi_curr - chi_prev)
+            g = (chi_next - chi_curr) / chi_next
+
             if kind == 'lens':
-                #Read shells in order. Shells are always consumed, even if
-                #they come from an iterator.
+                #Read shells in order. Shells are always consumed, even if they come from an iterator.
                 while n_read <= index:
                     density = next(shells); n_read += 1
-                nside_map = self.plane_maps(density, index, maps_path); del density
-                maps      = (maps_path, nside_map, self.interp)
-
-            record = (index, out_paths) if kind == 'source' else None
-
-            if n + 1 < len(self.events):
-                chi_next = self.events[n + 1][0]
-                f    = chi_curr / chi_next * (chi_next - chi_prev) / (chi_curr - chi_prev)
-                g    = (chi_next - chi_curr) / chi_next
-                step = (f, g)
+                maps = self.plane_maps(density, index); del density
+                pix, w, pvec = self._bilinear_lookup(S) if self.interp == 'bilinear' else (no_pix, no_w, no_vec)
+                K.step(S, maps, self.nside_maps, pix, w, pvec, f, g, mode, self.interp_order)
+                del maps, pix, w, pvec
             else:
-                step = None
-
-            with joblib.parallel_backend("loky"):
-                jobs = [joblib.delayed(_raytrace_chunk)(a, b, NSIDE, state_path, n == 0, record, maps, step) for a, b in chunks]
-                self.JoblibParallel(jobs)
+                K.step(S, no_maps, self.nside_maps, no_pix, no_w, no_vec, f, g, mode, self.interp_order)
 
             chi_prev = chi_curr
 
-        out = {'z_source' : self.z_source}
-        for o, path in out_paths.items():
-            arr = np.array(np.load(path, mmap_mode = 'r'))
-            if o == 'beta':
-                out['theta'], out['phi'] = arr[:, 0], arr[:, 1]
-            else:
-                out[o] = arr
-            del arr
-            os.remove(path)
+        out['z_source'] = self.z_source
 
-        os.remove(state_path)
-        if os.path.exists(maps_path): os.remove(maps_path)
+        del S
+        if state_path is not None: os.remove(state_path)
 
         return out

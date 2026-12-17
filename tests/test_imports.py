@@ -42,6 +42,7 @@ EXPLICIT_MODULES = [
     "Vaanam.Kappa.IntrinsicAlignments",
     "Vaanam.Kappa.Kappa",
     "Vaanam.Kappa.RayTracing",
+    "Vaanam.Kappa._raytrace_kernels",
     "Vaanam.Kappa.ShellExtension",
     "Vaanam.Kappa.ReducedShear",
     "Vaanam.Kappa.SourceClustering",
