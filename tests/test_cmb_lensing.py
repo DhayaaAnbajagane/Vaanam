@@ -12,10 +12,10 @@ from Vaanam.Kappa.RayTracing import _local_frame
 OM, H = 0.3, 0.7
 
 
-def _lognormal_shells(nside, n_shells, amp = 5e-3, seed = 0):
-    """Independent lognormal shells with a smooth spectrum."""
+def _lognormal_shells(nside, n_shells, amp = 5e-3, seed = 0, lmax = None):
+    """Independent lognormal shells with a smooth spectrum, band-limited at lmax (default 2 * nside)."""
 
-    lmax = 2 * nside
+    lmax = 2 * nside if lmax is None else lmax
     ell  = np.arange(lmax + 1)
     clg  = amp * (ell + 1.)**-1.0 * np.exp(-(ell / nside)**2); clg[0] = 0
     sig2 = np.sum((2 * ell + 1) / (4 * np.pi) * clg)
@@ -23,7 +23,7 @@ def _lognormal_shells(nside, n_shells, amp = 5e-3, seed = 0):
     for i in range(n_shells):
         np.random.seed(seed + i)
         d = np.expm1(hp.synfast(clg, nside, lmax = lmax, verbose = False) - sig2 / 2)
-        out.append(hp.alm2map(hp.map2alm(d, lmax = lmax, iter = 3), nside, lmax = lmax, verbose = False)) #band-limit
+        out.append(hp.alm2map(hp.map2alm(d, lmax = lmax, iter = 0, use_pixel_weights = True), nside, lmax = lmax, verbose = False)) #band-limit
     return np.array(out)
 
 
@@ -36,14 +36,14 @@ def test_lognormal_cl_roundtrip():
 
 def test_kappamap_matches_kappashells(tmp_path):
     z_edges = np.linspace(0, 1.0, 6)
-    dens    = _lognormal_shells(16, 5)
+    dens    = _lognormal_shells(32, 5)
     born    = vnm.Kappa.MakeKappaShells(OM, H, -1, 0, z_edges, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0).process(dens.copy())
     kmap    = vnm.Kappa.MakeKappaMap(OM, H, -1, 0, z_edges, z_source = z_edges[-1]).process(iter(dens))
     assert np.allclose(kmap, born[-1])
 
 
 def test_raytrace_zero_density(tmp_path):
-    nside   = 16
+    nside   = 32
     z_edges = np.linspace(0, 1.0, 4)
     RT = vnm.Kappa.MakeRayTracedShells(OM, H, -1, 0, z_edges, nside, z_sources = [1100], outputs = ('kappa', 'beta', 'rotation'),
                                        n_jobs = 2, tmp_path = str(tmp_path), verbose = 0)
@@ -58,7 +58,7 @@ def test_raytrace_single_plane_is_born(tmp_path):
     nside   = 32
     z_edges = np.linspace(0, 1.0, 6)
     dens    = np.zeros((5, hp.nside2npix(nside)))
-    dens[1] = _lognormal_shells(nside, 1)[0]
+    dens[1] = _lognormal_shells(nside, 1, lmax = nside)[0]   #pixel-weight quadrature is exact up to l = nside
     born = vnm.Kappa.MakeKappaShells(OM, H, -1, 0, z_edges, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0).process(dens.copy())
     RT   = vnm.Kappa.MakeRayTracedShells(OM, H, -1, 0, z_edges, nside, lmax = 2 * nside, source_shells = [1, 4], outputs = ('kappa', 'omega'),
                                          n_jobs = 2, tmp_path = str(tmp_path), verbose = 0)
@@ -111,7 +111,7 @@ def test_conditional_sampler_spectra(tmp_path):
         S   = vnm.Kappa.ConditionalLognormalShells(cls, z_edges, n_base, OM, H, corr_length = 600., pixwin = False, seed = s)
         allsh = np.concatenate([base, S.process(base)])
         for (i, j) in meas:
-            meas[(i, j)] = meas[(i, j)] + hp.anafast(allsh[i], allsh[j], lmax = lmax) / nreal
+            meas[(i, j)] = meas[(i, j)] + hp.anafast(allsh[i], allsh[j], lmax = lmax, iter = 0, use_pixel_weights = True) / nreal
 
     for (i, j), m in meas.items():
         ratio = np.sum(m[2:40]) / np.sum(cl(i, j)[2:40])
@@ -212,7 +212,7 @@ def test_raytrace_taylor_has_no_interpolation_smoothing(tmp_path):
     z_edges = np.array([0.0, 0.5, 1.0])
     dens    = np.zeros((2, hp.nside2npix(nside)))
     dens[0] = _lognormal_shells(nside, 1, amp = 0.03)[0]
-    dens[0] = hp.alm2map(hp.map2alm(dens[0], lmax = lmax, iter = 3), nside, lmax = lmax, verbose = False)
+    dens[0] = hp.alm2map(hp.map2alm(dens[0], lmax = lmax, iter = 0, use_pixel_weights = True), nside, lmax = lmax, verbose = False)
     born = vnm.Kappa.MakeKappaShells(OM, H, -1, 0, z_edges, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0).process(dens.copy())[1]
 
     err = {}

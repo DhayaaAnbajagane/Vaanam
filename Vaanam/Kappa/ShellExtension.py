@@ -80,8 +80,6 @@ class ConditionalLognormalShells(object):
         fraction of its mean diagonal at each multipole.
     seed : int, optional
         Seed of the random number generator.
-    iter : int, optional
-        Number of iterations of :func:`healpy.map2alm` for the base shells.
     n_nodes : int, optional
         Gauss-Legendre nodes of the lognormal spectrum transform.
 
@@ -92,7 +90,7 @@ class ConditionalLognormalShells(object):
     """
 
     def __init__(self, cls, z_bin_edges, n_base, OmegaM, h, w0 = -1., wa = 0., corr_length = 400., max_window = 8,
-                 shift = 1.0, lmax = None, pixwin = True, eps = 0.01, seed = None, iter = 3, n_nodes = None):
+                 shift = 1.0, lmax = None, pixwin = True, eps = 0.01, seed = None, n_nodes = None):
 
         self.cosmo_fiducial = Flatw0waCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
         self.z_bin_edges    = np.asarray(z_bin_edges, dtype = np.float64)
@@ -106,7 +104,6 @@ class ConditionalLognormalShells(object):
         self.pixwin         = pixwin
         self.eps            = eps
         self.seed           = seed
-        self.iter           = iter
         self.n_nodes        = n_nodes
 
         assert 0 < self.n_base < self.n_shells, "Need at least one simulated and one generated shell"
@@ -282,7 +279,7 @@ class ConditionalLognormalShells(object):
                 warnings.warn(f"Base shell {j} has {np.sum(bad)} pixels with delta <= -shift. Clipping before the log transform.")
                 arg[bad] = np.min(arg[~bad])
             gj = np.log(arg)
-            alms[j]    = hp.map2alm(gj - np.mean(gj), lmax = lmax, iter = self.iter)
+            alms[j]    = hp.map2alm(gj - np.mean(gj), lmax = lmax, iter = 0, use_pixel_weights = True)
             alms[j][0] = 0
             del arg, gj
 

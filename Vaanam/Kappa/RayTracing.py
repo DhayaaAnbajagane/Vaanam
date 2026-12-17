@@ -352,8 +352,6 @@ class MakeRayTracedShells(BaseMemmapParallel):
     z_shell : {'inner', 'center'} or array_like, optional
         Redshift used for the :math:`(1+z)` factor of each lens plane. See
         :func:`shell_redshifts`.
-    iter : int, optional
-        Number of iterations of :func:`healpy.map2alm`.
     map_dtype : numpy dtype, optional
         Precision of the lens maps. The ray state is always double precision.
     in_memory : bool, optional
@@ -366,7 +364,7 @@ class MakeRayTracedShells(BaseMemmapParallel):
     """
 
     def __init__(self, OmegaM, h, w0, wa, z_bin_edges, NSIDE, lmax = None, nside_maps = None, interp = 'taylor', interp_order = 3,
-                 source_shells = 'all', z_sources = None, outputs = ('kappa',), z_shell = 'inner', iter = 3, map_dtype = np.float32,
+                 source_shells = 'all', z_sources = None, outputs = ('kappa',), z_shell = 'inner', map_dtype = np.float32,
                  in_memory = True, n_jobs = -1, tmp_path = None, max_nbytes = 1e9, verbose = 10):
 
         super().__init__(n_jobs, tmp_path, max_nbytes, verbose)
@@ -383,7 +381,6 @@ class MakeRayTracedShells(BaseMemmapParallel):
         self.interp         = interp
         self.interp_order   = interp_order
         self.outputs        = tuple(outputs)
-        self.iter           = iter
         self.map_dtype      = map_dtype
         self.in_memory      = in_memory
 
@@ -458,7 +455,7 @@ class MakeRayTracedShells(BaseMemmapParallel):
         lmax     = 3 * nside_in - 1 if self.lmax is None else self.lmax
 
         pref   = self.kappa_pref_evaluated * self.comoving_center[index] * (1 + self.z_plane[index]) * self.dchi[index]
-        K_lm   = hp.map2alm(pref * np.asarray(density, dtype = np.float64), lmax = lmax, iter = self.iter)
+        K_lm   = hp.map2alm(pref * np.asarray(density, dtype = np.float64), lmax = lmax, iter = 0, use_pixel_weights = True)
         ell    = hp.Alm.getlm(lmax)[0]
         with np.errstate(divide = 'ignore', invalid = 'ignore'):
             psi_lm = np.where(ell > 0, -2 * K_lm / (ell * (ell + 1.)), 0)

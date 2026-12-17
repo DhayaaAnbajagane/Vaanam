@@ -10,7 +10,7 @@ import numba as nb
 __all__ = ['deflect_from_kappa', 'MakeLensedCMB']
 
 
-def deflect_from_kappa(kappa, lmax = None, iter = 3):
+def deflect_from_kappa(kappa, lmax = None):
     r"""
     Born-approximation deflected positions from a convergence map.
 
@@ -28,8 +28,6 @@ def deflect_from_kappa(kappa, lmax = None, iter = 3):
         HEALPix convergence map, e.g. from :class:`Vaanam.Kappa.MakeKappaMap`.
     lmax : int, optional
         Maximum multipole of the potential. Defaults to ``3 * NSIDE - 1``.
-    iter : int, optional
-        Number of iterations of :func:`healpy.map2alm`.
 
     Returns
     -------
@@ -43,7 +41,7 @@ def deflect_from_kappa(kappa, lmax = None, iter = 3):
     lmax  = 3 * nside - 1 if lmax is None else lmax
     ell   = hp.Alm.getlm(lmax)[0]
 
-    k_lm = hp.map2alm(np.asarray(kappa, dtype = np.float64), lmax = lmax, iter = iter)
+    k_lm = hp.map2alm(np.asarray(kappa, dtype = np.float64), lmax = lmax, iter = 0, use_pixel_weights = True)
     with np.errstate(divide = 'ignore', invalid = 'ignore'):
         psi_lm = np.where(ell > 0, -2 * k_lm / (ell * (ell + 1.)), 0)
 
