@@ -5,7 +5,7 @@ All transforms in Vaanam go through this module. Two backends are supported:
 
 * ``'healpy'`` : the transforms of :mod:`healpy` (always available).
 * ``'ducc0'``  : the transforms of `ducc0 <https://gitlab.mpcdf.mpg.de/mtr/ducc>`_,
-  which are several times faster for large maps. ``ducc0`` is an optional
+  which are 1.5 to 4 times faster for maps with ``NSIDE >= 512``. ``ducc0`` is an optional
   dependency (``pip install ducc0``).
 
 ``ducc0`` is used when it is installed, and ``healpy`` otherwise. The two give the
@@ -143,11 +143,14 @@ def _ring_offsets(nside):
 @nb.njit(parallel = True, cache = True)
 def _weight_map(m, wgt, nside, pstart, vstart, norm, out):
     r"""
-    ``out = norm * (1 + w_p) * m`` for the compressed pixel weights ``wgt`` (``out`` may be ``m``). The
-    weights are shared by pixels related by the symmetries of each ring, and between
-    the two hemispheres; this follows ``apply_fullweights`` of Healpix C++.
+    ``out = norm * (1 + w_p) * m`` for the compressed pixel weights ``wgt``, with UNSEEN
+    pixels of ``m`` set to zero as in healpy. The weights are shared by pixels related
+    by the symmetries of each ring, and between the two hemispheres; this follows
+    ``apply_fullweights`` of Healpix C++.
     """
     npix = m.size
+    bad  = -1.6375e30                         #healpy.UNSEEN, masked with healpy.mask_bad's tolerance
+    tol  = 1e-8 + 1e-5 * 1.6375e30
     for i in nb.prange(2 * nside):
         shifted = (i < nside - 1) or ((i + nside) % 2 == 1)
         qpix    = min(nside, i + 1)
@@ -157,17 +160,20 @@ def _weight_map(m, wgt, nside, pstart, vstart, norm, out):
             j4   = j % qpix
             rpix = min(j4, qpix - (1 if shifted else 0) - j4)
             f    = norm * (1. + wgt[v0 + rpix])
-            out[p0 + j] = f * m[p0 + j]
+            x    = m[p0 + j]
+            out[p0 + j] = 0. if abs(x - bad) <= tol else f * x
             if i != 2 * nside - 1:
-                out[psouth + j] = f * m[psouth + j]
+                x = m[psouth + j]
+                out[psouth + j] = 0. if abs(x - bad) <= tol else f * x
 
 
 def _ducc_map2alm(maps, nside, lmax, spin):
-    r"""Pixel-weighted harmonic analysis of ``maps`` (shape ``(ncomp, npix)``, overwritten) with ducc0."""
+    r"""Pixel-weighted harmonic analysis of ``maps`` (shape ``(ncomp, npix)``) with ducc0."""
     wgt, pstart, vstart = _pixel_weights(nside)
     norm = 4 * np.pi / maps.shape[1]
-    for c in range(maps.shape[0]): _weight_map(maps[c], wgt, nside, pstart, vstart, norm, maps[c])
-    return ducc0.sht.adjoint_synthesis(map = maps, lmax = lmax, spin = spin, nthreads = get_nthreads(), **_geometry(nside))
+    weighted = np.empty(maps.shape, dtype = np.float64)
+    for c in range(maps.shape[0]): _weight_map(np.ascontiguousarray(maps[c]), wgt, nside, pstart, vstart, norm, weighted[c])
+    return ducc0.sht.adjoint_synthesis(map = weighted, lmax = lmax, spin = spin, nthreads = get_nthreads(), **_geometry(nside))
 
 
 def _ducc_synthesis(alms, nside, lmax, spin):
@@ -177,10 +183,9 @@ def _ducc_synthesis(alms, nside, lmax, spin):
 
 
 def _as_maps(maps):
-    r"""Maps as a float64 array of shape ``(ncomp, npix)``, with UNSEEN pixels set to zero as in healpy."""
-    m = np.array(hp.pixelfunc.ma_to_array(maps), dtype = np.float64, ndmin = 2, copy = True)
-    m[hp.mask_bad(m)] = 0.
-    return m
+    r"""Maps as an array of shape ``(ncomp, npix)``, without copying; masked pixels of masked arrays become UNSEEN."""
+    m = np.asarray(hp.pixelfunc.ma_to_array(maps))
+    return m[None] if m.ndim == 1 else m
 
 
 def _lmax_of(alms, lmax):

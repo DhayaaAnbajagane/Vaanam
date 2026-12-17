@@ -52,7 +52,7 @@ pip install -e .
 
 The latter will keep the source files in the location you git cloned from, and is useful if you are developing on the pipeline and are making frequent edits to it.
 
-All spherical-harmonic transforms go through ```Vaanam.utils.sht```, which uses [ducc0](https://pypi.org/project/ducc0/) if it is installed (several times faster for large maps) and ```healpy``` otherwise. Install it with ```pip install ducc0``` (or ```pip install -e ".[fast]"```). The two backends give the same results to floating-point precision, and you can switch between them at any time, e.g. ```with Vaanam.utils.sht.use_backend('healpy'): ...```. See ```examples/11_SHT_Backends.ipynb```.
+All spherical-harmonic transforms go through ```Vaanam.utils.sht```, which uses [ducc0](https://pypi.org/project/ducc0/) if it is installed (1.5 to 4 times faster for maps with NSIDE >= 512) and ```healpy``` otherwise. Install it with ```pip install ducc0``` (or ```pip install -e ".[fast]"```). The two backends give the same results to floating-point precision, and you can switch between them at any time, e.g. ```with Vaanam.utils.sht.use_backend('healpy'): ...```. See ```examples/11_SHT_Backends.ipynb```.
 
 
 ## Quickstart
