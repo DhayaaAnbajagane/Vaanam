@@ -257,6 +257,23 @@ def combine(inv, vals, out, row):
 
 
 @nb.njit(parallel = True, cache = True)
+def spin_alm(psi_lm, lmax, s, c0, c1, c2):
+    r"""
+    :math:`\sqrt{(\ell+s)!/(\ell-s)!}\,(c_0 + c_1\nabla^2 + c_2\nabla^4)\,\psi_{\ell m}`
+    with :math:`\nabla^2 = -\ell(\ell+1)`, for alms in healpy ordering.
+    """
+    out = np.empty_like(psi_lm)
+    for m in nb.prange(lmax + 1):
+        i0 = m * (2 * lmax + 1 - m) // 2
+        for l in range(m, lmax + 1):
+            f = 1.
+            for k in range(-s + 1, s + 1): f *= l + k
+            lap = -l * (l + 1.)
+            out[i0 + l] = np.sqrt(max(f, 0.)) * (c0 + c1 * lap + c2 * lap * lap) * psi_lm[i0 + l]
+    return out
+
+
+@nb.njit(parallel = True, cache = True)
 def init_state(S, pvec):
     r"""Rays at the given unit vectors, undeflected and undistorted."""
     for i in nb.prange(S.shape[0]):
@@ -494,6 +511,7 @@ def _warmup():
     step(S, np.zeros((0, 0), dtype = np.float32), 1, z, o, zv, 1., 0., 2, 3)
     for n in range(2, 7):
         combine(np.eye(n), tuple(np.zeros(npix) for _ in range(n)), M, 0)
+    spin_alm(np.ones(6, dtype = np.complex128), 2, 1, 1., 0., 0.)
     off = np.zeros(6, dtype = np.int64)
     remap_taylor(np.ones(npix), np.ones(npix), d1, M, 1, off, 3, off, off, 3, True, np.zeros((3, npix)))
 

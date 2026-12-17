@@ -211,13 +211,12 @@ def derivative_maps(psi_lm, nside, lmax, rank, out = None, row = 0):
         Components with shape ``(rank + 1, n_pix)``, or ``out`` if given.
     """
 
-    ell = hp.Alm.getlm(lmax)[0].astype(np.float64)
-    lap = -ell * (ell + 1)
-    one = np.ones_like(ell)
-    polys = {1: [one], 2: [one, lap], 3: [one, lap + 2. / 3.], 4: [one, lap + 2., lap**2 + 2. / 3. * lap],
-             5: [one, lap + 4., lap**2 + 2. * lap + 8. / 5.]}[rank]
-    alms  = [poly * _spin_factor(ell, rank - 2 * j) * psi_lm for j, poly in enumerate(polys)]
-    zero  = np.zeros_like(psi_lm)
+    #Coefficients (c0, c1, c2) of the polynomials c0 + c1 lap + c2 lap^2
+    polys = {1: [(1., 0., 0.)], 2: [(1., 0., 0.), (0., 1., 0.)], 3: [(1., 0., 0.), (2. / 3., 1., 0.)],
+             4: [(1., 0., 0.), (2., 1., 0.), (0., 2. / 3., 1.)], 5: [(1., 0., 0.), (4., 1., 0.), (8. / 5., 2., 1.)]}[rank]
+    psi_lm = np.ascontiguousarray(psi_lm, dtype = np.complex128)
+    alms   = [K.spin_alm(psi_lm, lmax, rank - 2 * j, *c) for j, c in enumerate(polys)]
+    zero   = np.zeros_like(psi_lm)
 
     #Real and imaginary parts of the contractions, in the order of _inversion(rank)
     if rank == 1:
