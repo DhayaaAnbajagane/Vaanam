@@ -34,7 +34,12 @@ def zeta(z):
     Returns
     -------
     zeta : float or array_like
-        The redshift variable. This currently returns ``z`` unchanged.
+        The redshift variable, which is ``z`` itself.
+
+    Notes
+    -----
+    Using ``z`` here, rather than the :math:`\\zeta = \\log_{10}(1+z)` of
+    Aird et al. (2015), is a deliberate choice: it worked better in practice.
     """
     return z
 
@@ -351,6 +356,11 @@ class BaseA15LuminosityFunction:
     :meth:`gamma1` and :meth:`gamma2`, which subclasses implement. The class also
     provides moments of the luminosity function and draws luminosities from it.
 
+    The A15 subclasses write these parameters as polynomials in the redshift
+    variable ``zeta(z)``. In Vaanam this variable is ``z`` itself rather than the
+    :math:`\zeta = \log_{10}(1+z)` of Aird et al. (2015), a deliberate choice that
+    worked better in practice.
+
     Attributes
     ----------
     sampling_cache : dict
@@ -562,7 +572,7 @@ class A15Unabsorbed(BaseA15LuminosityFunction):
     """
     Luminosity function of unabsorbed AGN from Aird et al. (2015).
 
-    The parameters are polynomials in :func:`zeta`.
+    The parameters are polynomials in ``zeta(z)``.
     """
 
     def Lstar(self, z):     return np.power(10, 43.56 + 0.32*zeta(z) + 0.32*zeta(z)**2 - 0.12*zeta(z)**3)
@@ -575,7 +585,7 @@ class A15Absorbed(BaseA15LuminosityFunction):
     """
     Luminosity function of absorbed (Compton-thin) AGN from Aird et al. (2015).
 
-    The parameters are polynomials in :func:`zeta`.
+    The parameters are polynomials in ``zeta(z)``.
     """
 
     def Lstar(self, z):     return np.power(10, 43.06 + 0.98*zeta(z) - 0.14*zeta(z)**2 + 0.01*zeta(z)**3)
