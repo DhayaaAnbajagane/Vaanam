@@ -17,7 +17,7 @@ def run_apidoc(_):
     #every build (and git-ignored), so new modules show up without editing any .rst files.
     from sphinx.ext import apidoc
 
-    apidoc.main(['--force', '--separate', '--module-first',
+    apidoc.main(['--force', '--separate', '--module-first', '--maxdepth', '6',
                  '-o', os.path.join(DOCS_DIR, 'api'),
                  os.path.join(REPO_DIR, 'Vaanam'),
                  os.path.join(REPO_DIR, 'Vaanam', '_version.py')])
