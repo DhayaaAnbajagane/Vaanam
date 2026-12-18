@@ -156,21 +156,13 @@ class MakeRadioLuminosity(BaseMemmapParallel):
                 pixsr       = 4 * np.pi / shape[1] #sr per pixel
                 Normfactor  = 1/(4*np.pi * self.comoving_cen[i]**2 * (1 + self.z_center[i])) * flux2mJy / pixsr #Flux2mJy
 
-                    
-                #Generate one seed per Luminosity Source Sample since we can have multiple
-                seed_Lsamp  = rng_b.integers(0, 2**60, len(self.RadioFuncs),)
 
                 #Loop over all the different components.
-                for L, seed_Li in zip(self.RadioFuncs, seed_Lsamp):
+                for L in self.RadioFuncs:
 
                     n_3D = L.number_density(self.z_center[i])
                     N_2D = n_3D * V / Area
                     beff = np.clip(L.bias_effective(self.z_center[i]), 0, 2) #Don't let it go crazy....
-                    
-                    #For each luminosity sample, generate a seed per healpixel.
-                    #We HAVE to do this to ensure noise is highly correlated across realizations.
-                    #To be memory efficient, we generate the seed once at a time.
-                    Lrng = np.random.default_rng(seed = seed_Li)
 
                     #If we have too few objects per pixel, then use a standard poisson-sampling technique
                     if N_2D < self.method_swap_threshold:
