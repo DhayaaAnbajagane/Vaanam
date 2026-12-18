@@ -256,7 +256,7 @@ class MakeGaussMaps:
         """
 
 
-        alms_size = hp.sphtfunc.Alm.getsize(lmax = self.NSIDE)
+        alms_size = hp.sphtfunc.Alm.getsize(lmax = self.lmax)
 
         T   = np.zeros([self.Nmaps, self.Nmaps, self.lmax + 1])
 
