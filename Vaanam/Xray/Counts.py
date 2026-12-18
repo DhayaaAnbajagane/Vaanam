@@ -1,6 +1,6 @@
 import numpy as np
 from tqdm import tqdm
-from ..utils import MakeTomographicBins, BaseMemmapParallel
+from ..utils import BaseMemmapParallel
 
 __all__ = ['ApplyHIAbsorption']
 

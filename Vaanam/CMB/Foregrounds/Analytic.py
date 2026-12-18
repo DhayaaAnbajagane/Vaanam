@@ -3,7 +3,6 @@ from scipy import interpolate
 import os
 
 from ..SED import ModifiedBlackBody, PowerLaw, Uniform, tSZ
-from ..constants import Tcmb
 
 
 __all__ = ['Cls', 'Component', 'CMBLensedTemperatureP18', 'kSZG15', 'tSZG15', 'InfraredPoissonG15', 

@@ -1,10 +1,6 @@
 import numpy as np
 from scipy import interpolate
-from astropy.cosmology import FlatwCDM
-from astropy import units as u
-import joblib, os, gc
 
-from ..constants import c
 
 __all__ = ['BaseL21Luminosity', 'L21FRILuminosity', 'L21FRIILuminosity']
 

@@ -3,7 +3,7 @@ import healpy as hp
 from scipy import interpolate
 from astropy.cosmology import Flatw0waCDM
 from astropy import units as u
-import itertools, os, gc
+import itertools, os
 import numba as nb
 
 from ..utils import BaseMemmapParallel, sht
@@ -359,8 +359,11 @@ class MakeRayTracedShells(BaseMemmapParallel):
         memory mapped from a file in ``tmp_path``.
     n_jobs : int, optional
         Number of threads of the numba kernels.
-    tmp_path, max_nbytes, verbose
-        Passed to :class:`BaseMemmapParallel`.
+    tmp_path : str, optional
+        Directory of the memory-mapped ray state when ``in_memory = False``.
+    max_nbytes, verbose
+        Accepted for consistency with the other :class:`BaseMemmapParallel`
+        classes; the ray tracing does not use joblib.
     """
 
     def __init__(self, OmegaM, h, w0, wa, z_bin_edges, NSIDE, lmax = None, nside_maps = None, interp = 'taylor', interp_order = 3,

@@ -4,7 +4,6 @@ from astropy.cosmology import Flatw0waCDM
 import healpy as hp
 from astropy import units as u
 import joblib
-import warnings
 
 from ..utils import MakeTomographicBins
 

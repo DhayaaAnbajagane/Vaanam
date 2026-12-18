@@ -1,10 +1,8 @@
 import numpy as np
-import healpy as hp
 from scipy import interpolate
 from astropy.cosmology import Flatw0waCDM
 from astropy import units as u
 import joblib, os, gc
-from tqdm import tqdm
 
 from .Bandpass import EnergyBandPass
 from ..utils   import BaseMemmapParallel, poisson_sample_fast, keyed_uniform

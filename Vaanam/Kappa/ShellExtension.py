@@ -1,7 +1,6 @@
 import numpy as np
 import healpy as hp
 import warnings
-from scipy import interpolate
 from astropy.cosmology import Flatw0waCDM
 from astropy import units as u
 

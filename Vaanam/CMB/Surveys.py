@@ -1,6 +1,5 @@
 import numpy as np
 import healpy as hp
-from scipy import linalg
 
 from .Noise import NoisePlanck, NoiseSPT3G, NoiseACTDR6, NoiseSO, NoiseASO, NoiseS4Wide
 from .Foregrounds.Analytic import (CMBLensedTemperatureP18, kSZG15, RadioG15, 
