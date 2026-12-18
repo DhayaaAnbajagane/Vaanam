@@ -1,3 +1,10 @@
+"""
+Intrinsic-alignment maps from density shells with the nonlinear alignment (NLA) model.
+
+:class:`MakeNLAShells` makes NLA shells from matter-density shells, and
+:class:`MakeNLABins` bins them into tomographic source bins.
+"""
+
 import numpy as np
 from scipy import interpolate, integrate
 from astropy.cosmology import Flatw0waCDM
@@ -244,10 +251,32 @@ class MakeNLABins(MakeTomographicBins):
     machinery as the MakeTomographicBins base class.
     """
     def process(self, nla_shells):
+        """
+        Form tomographic NLA maps by weighting and summing NLA shells.
+
+        Parameters
+        ----------
+        nla_shells : array_like
+            NLA shells from :meth:`MakeNLAShells.process`, with shape
+            ``(n_shells, n_pixels)``.
+
+        Returns
+        -------
+        nla_bins : numpy.ndarray
+            Tomographic NLA maps with shape ``(n_tomographic_bins, n_pixels_out)``.
+            See :meth:`MakeTomographicBins.process` for details.
+        """
         return super().process(nla_shells)
 
 
 class MakeTATT(object):
+    """
+    Placeholder for the tidal alignment and tidal torquing (TATT) model.
+
+    The model is not implemented yet, and creating an instance raises
+    :class:`NotImplementedError`. Use :class:`MakeNLAShells` for intrinsic
+    alignments.
+    """
 
     def __init__(self):
 
