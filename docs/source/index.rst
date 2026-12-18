@@ -12,7 +12,7 @@
 
    installation
    quickstart
-   modules
+   api/modules
 
 Indices and tables
 -------------------

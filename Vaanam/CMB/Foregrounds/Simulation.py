@@ -1,3 +1,11 @@
+"""
+Multifrequency radio-source maps made from density shells.
+
+:class:`MakeRadioLuminosity` populates each shell with sources drawn from radio
+luminosity-function models, using explicit Poisson catalogs in low-occupancy shells and a
+luminosity-moment field approximation in high-occupancy shells.
+"""
+
 import numpy as np
 from scipy import interpolate
 from astropy.cosmology import FlatwCDM

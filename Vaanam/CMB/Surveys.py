@@ -1,3 +1,12 @@
+"""
+Thermal-SZ ILC map makers and Gaussian sky simulators for specific CMB surveys.
+
+Each class (e.g. :class:`PlancktSZMaker`, :class:`SPT3GtSZMaker`, :class:`SOPlancktSZMaker`)
+combines the beams and noise of one or more experiments with a common set of CMB and
+foreground components. It computes thermal-SZ ILC weights and, through :class:`BaseSimMap`,
+draws correlated multifrequency Gaussian maps.
+"""
+
 import numpy as np
 import healpy as hp
 

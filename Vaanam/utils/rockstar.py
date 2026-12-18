@@ -1,3 +1,10 @@
+"""
+Readers for Rockstar halo catalogs.
+
+:func:`load_rockstar_halos` loads an ASCII Rockstar catalog as a structured array, and
+:func:`process_rockstar_halos` converts it to the compact standard lightcone catalog format.
+"""
+
 import numpy as np
 
 __all__ = ["load_rockstar_halos", "process_rockstar_halos"]

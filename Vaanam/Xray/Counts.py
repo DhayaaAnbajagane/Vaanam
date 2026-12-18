@@ -1,3 +1,10 @@
+"""
+Galactic absorption of X-ray maps.
+
+:class:`ApplyHIAbsorption` attenuates maps by photoelectric absorption, given a map
+of the Galactic hydrogen column density.
+"""
+
 import numpy as np
 from tqdm import tqdm
 from ..utils import BaseMemmapParallel
@@ -6,6 +13,32 @@ from scipy.integrate import trapezoid
 __all__ = ['ApplyHIAbsorption']
 
 class ApplyHIAbsorption(BaseMemmapParallel):
+    r"""
+    Attenuate X-ray maps by photoelectric absorption in the Galactic interstellar medium.
+
+    For each pixel, the transmitted fraction
+    :math:`\exp[-N_{\rm H}\, \sigma(E)]` is averaged over the energy range of the
+    bandpass, using the cross-section of :meth:`HI_absorption_sigma`. The average is
+    uniform in energy over the grid ``Bandpass.E``; the bandpass weights are not
+    used. The resulting map of transmission factors is computed once, when the
+    class is created.
+
+    Parameters
+    ----------
+    Bandpass : object
+        Bandpass providing an energy grid ``Bandpass.E`` in keV, such as an
+        :class:`~Vaanam.Xray.Bandpass.EnergyBandPass`.
+    HImap : numpy.ndarray
+        HEALPix map of the Galactic hydrogen column density :math:`N_{\rm H}`, in
+        cm^-2.
+    verbose : bool, optional
+        If True, show a progress bar while computing the transmission map.
+
+    Attributes
+    ----------
+    attenuate : numpy.ndarray
+        Band-averaged transmission factor in each pixel, between 0 and 1.
+    """
 
     def __init__(self, Bandpass, HImap, verbose = False):
 
@@ -40,6 +73,20 @@ class ApplyHIAbsorption(BaseMemmapParallel):
 
 
     def process(self, maps):
+        """
+        Multiply maps by the absorption transmission factors.
+
+        Parameters
+        ----------
+        maps : numpy.ndarray
+            Maps with shape ``(n_maps, n_pixels)``, at the same resolution as
+            ``HImap``.
+
+        Returns
+        -------
+        absorbed : numpy.ndarray
+            The absorbed maps, with the same shape as ``maps``.
+        """
 
         assert maps.shape[1] == self.attenuate.shape[0], "Map sizes mismatcing"
 
@@ -47,6 +94,23 @@ class ApplyHIAbsorption(BaseMemmapParallel):
     
 
     def HI_absorption_sigma(self, E_kev):
+        """
+        Photoelectric absorption cross-section per hydrogen atom.
+
+        Uses the piecewise-polynomial fit of the ``wabs`` absorption model
+        (Morrison & McCammon 1983), which covers 0.03 to 10 keV. Above 10 keV
+        the last segment of the fit is extrapolated.
+
+        Parameters
+        ----------
+        E_kev : float or array_like
+            Photon energies in keV.
+
+        Returns
+        -------
+        sigma : float or numpy.ndarray
+            Cross-section in cm^2. A scalar is returned for a single energy.
+        """
         out = np.array([self._wabs(e) for e in np.atleast_1d(E_kev)])
         if out.size == 1: out = out[0]
         return out

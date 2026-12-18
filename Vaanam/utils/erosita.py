@@ -1,3 +1,9 @@
+"""
+Helpers for eROSITA instrument response files.
+
+:func:`make_erOSITA_rsp` combines an RMF and an ARF file into a single RSP file.
+"""
+
 import gzip
 import shutil
 import struct

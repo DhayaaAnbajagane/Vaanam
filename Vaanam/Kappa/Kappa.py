@@ -1,3 +1,12 @@
+"""
+Born-approximation convergence maps from density shells.
+
+:class:`MakeKappaShells` computes the convergence for each source shell,
+:class:`MakeKappaMap` for a single source plane such as the last scattering surface, and
+:class:`MakeKappaBins` combines convergence shells into tomographic bins.
+:class:`MakeMapFromCat` pixelizes a galaxy-shape catalog into ellipticity maps.
+"""
+
 import numpy as np
 import healpy as hp
 from scipy import interpolate

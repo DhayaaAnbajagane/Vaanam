@@ -1,3 +1,11 @@
+"""
+Spectral energy distributions (SEDs) of millimeter-wave sky components.
+
+Includes blackbody (:class:`BlackBody`, :class:`dBdT`), power-law, modified-blackbody and
+nonrelativistic thermal-SZ responses, and :func:`convert_B_to_deltaT` for converting
+specific intensity to CMB temperature units.
+"""
+
 import numpy as np
 from scipy import interpolate
 from .constants import c, h, k, Tcmb

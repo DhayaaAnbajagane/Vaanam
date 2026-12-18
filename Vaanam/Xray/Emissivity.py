@@ -1,3 +1,11 @@
+"""
+Band-integrated emissivity of hot plasma from the APEC atomic database.
+
+:func:`download_apec_files` fetches the APEC tables, and
+:class:`ConstructEmissivityAPEC` tabulates the emissivity in an observed band on a
+grid of temperature, metallicity and redshift.
+"""
+
 import numpy as np
 from astropy.io import fits
 from tqdm import tqdm
@@ -11,6 +19,20 @@ K_to_keV = 1.380649E-23 / 1.602176634E-19 * 1e-3
 
 
 def download_apec_files(outdir):
+    """
+    Download the APEC plasma emission tables from AtomDB.
+
+    Downloads the AtomDB APEC v3.1.3 release with ``wget``, extracts it with
+    ``tar``, and copies the line and continuum tables (``apec_line.fits`` and
+    ``apec_coco.fits``) into ``outdir``. Both ``wget`` and ``tar`` must be
+    available on the system path, and the download needs internet access.
+
+    Parameters
+    ----------
+    outdir : str
+        Directory to copy the two files into. It is created if it does not exist.
+        Pass the same directory as ``apec_dir`` to :class:`ConstructEmissivityAPEC`.
+    """
     url = "http://www.atomdb.org/download_process?fname=apec_v3_1_3"
 
     # Make sure output directory exists
@@ -70,6 +92,29 @@ def download_apec_files(outdir):
 
 
 class ConstructEmissivityAPEC:
+    """
+    Tabulate the band-integrated emissivity of a hot plasma from the APEC tables.
+
+    The emissivity is computed on a grid of temperature, metallicity and redshift
+    (see :meth:`construct`) for use in X-ray maps of hot gas. The APEC tables can
+    be downloaded with :func:`download_apec_files`.
+
+    Parameters
+    ----------
+    apec_dir : str
+        Directory containing ``apec_line.fits`` and ``apec_coco.fits``.
+    pad_high_T : bool, optional
+        If True, extend the temperature grid beyond the highest APEC temperature
+        up to ``max_T`` with 20 log-spaced points, extrapolating the emissivity as
+        a power law in temperature.
+    max_T : float, optional
+        Highest temperature of the padded grid, in K.
+    n_der : int, optional
+        Number of the highest-temperature APEC points used to estimate the
+        power-law slope for the extrapolation.
+    n_E_int : int, optional
+        Number of energy-bin edges used to integrate the spectrum over the band.
+    """
 
     def __init__(self, apec_dir, pad_high_T = True, max_T = 1e10, n_der = 5, n_E_int = 100):
 
@@ -81,6 +126,43 @@ class ConstructEmissivityAPEC:
 
 
     def construct(self, Bandpass, metal_grid, z_grid):
+        """
+        Compute the emissivity grid in an observed-frame energy band.
+
+        For each APEC temperature and each redshift, the line and continuum
+        emission of the first 30 elements is binned on the rest-frame energies
+        that redshift into the band (the bandpass energy range times ``1 + z``).
+        Each bin is then weighted by ``Bandpass.kernel`` at the corresponding
+        observed energy and the bins are summed. Hydrogen and helium are kept at
+        their APEC (solar) abundances, and the heavier elements are scaled by the
+        metallicity.
+
+        Parameters
+        ----------
+        Bandpass : object
+            Observed-frame band, with an energy grid ``Bandpass.E`` in keV and a
+            ``Bandpass.kernel(E)`` method giving the weight at observed energy
+            ``E``, e.g. an :class:`~Vaanam.Xray.Bandpass.EnergyBandPass` or a
+            response matrix from :mod:`Vaanam.Xray.Bandpass`.
+        metal_grid : array_like
+            Metallicities in units of the solar abundance.
+        z_grid : array_like
+            Redshifts.
+
+        Returns
+        -------
+        T_kelvin : numpy.ndarray
+            Temperature grid in K, including any padded high temperatures.
+        metal_grid : array_like
+            The input metallicity grid.
+        z_grid : array_like
+            The input redshift grid.
+        J_grid : numpy.ndarray
+            Band-integrated emissivity with shape
+            ``(len(T_kelvin), len(metal_grid), len(z_grid))``, in the APEC
+            emissivity units (photons cm^3 s^-1) times the units of the bandpass
+            weights.
+        """
 
         line_file = os.path.join(self.apec_dir, 'apec_line.fits')
         cont_file = os.path.join(self.apec_dir, 'apec_coco.fits')

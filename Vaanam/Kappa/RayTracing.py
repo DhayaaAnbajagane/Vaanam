@@ -1,3 +1,11 @@
+"""
+Full-sky multi-plane ray tracing through density shells.
+
+:class:`MakeRayTracedShells` implements the backward ray-tracing scheme of Broxterman et al.
+(2024). The module also contains the spherical-geometry helpers it uses, such as
+:func:`move_on_sphere` and :func:`derivative_maps`.
+"""
+
 import numpy as np
 import healpy as hp
 from scipy import interpolate

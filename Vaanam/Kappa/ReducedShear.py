@@ -1,3 +1,11 @@
+"""
+Reduced-shear corrections and band-limiting of convergence shells.
+
+:class:`MakeReducedShearShells` applies reduced-shear and magnification-like corrections to
+each shell in map space, and :class:`MakeBandLimitedShells` replaces each shell by its
+band-limited HEALPix reconstruction.
+"""
+
 from ..utils import BaseMemmapParallel, kappa_to_shear, shear_to_kappa, sht
 import numpy as np, healpy as hp
 import joblib

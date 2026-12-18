@@ -1,3 +1,10 @@
+"""
+Rotations and Gaussian random fields on HEALPix maps.
+
+:func:`rotate_map` and :func:`rotate_like_des` rotate full-sky maps, :class:`RotateMaps`
+generates many rotated realizations in parallel, and :class:`MakeGaussMaps` draws correlated
+or independent Gaussian fields from angular power spectra.
+"""
 
 import numpy as np
 import healpy as hp

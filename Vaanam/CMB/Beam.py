@@ -1,3 +1,13 @@
+"""
+Gaussian instrument beams, and wrappers that apply or remove them.
+
+:class:`Beam` and :class:`UnitBeam` act at a single frequency, while subclasses of
+:class:`ChromaticGaussianBeam` (e.g. :class:`BeamPlanck`, :class:`BeamSPT`, :class:`BeamSO`)
+give the beam in each band of an experiment. :class:`ConvolvedCls`, :class:`DeconvolvedCls`,
+:class:`ConvolvedComponent` and :class:`DeconvolvedComponent` apply or remove a beam from
+angular spectra and multifrequency components.
+"""
+
 import numpy as np, copy
 from .Noise import NoiseComponent
 

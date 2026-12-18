@@ -1,3 +1,10 @@
+"""
+Particle number-count shells from periodic simulation boxes.
+
+:class:`MakeLightconeShell` replicates the box around the observer, selects particles within
+a comoving radial interval, and projects them onto a HEALPix map.
+"""
+
 import numpy as np
 from astropy.cosmology import FlatwCDM
 import healpy as hp

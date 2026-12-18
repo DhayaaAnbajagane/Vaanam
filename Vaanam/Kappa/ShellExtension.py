@@ -1,3 +1,11 @@
+"""
+Extension of a simulated lightcone to high redshift with lognormal shells.
+
+:class:`ConditionalLognormalShells` implements the method of Fusari, Jeffrey & Joachimi
+(2026): matter shells beyond the end of the lightcone are drawn as correlated lognormal
+fields, each conditioned on the preceding shells.
+"""
+
 import numpy as np
 import healpy as hp
 import warnings

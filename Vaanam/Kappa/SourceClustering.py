@@ -1,3 +1,11 @@
+"""
+Source-clustering corrections to tomographic convergence and shear-noise maps.
+
+:class:`MakeKappaBinsSC` weights the shear of each shell by the local source density when
+forming tomographic bins, and :class:`MakeNoiseSC` modulates shear-noise maps by the source
+clustering.
+"""
+
 from ..utils import MakeTomographicBins, kappa_to_shear, shear_to_kappa
 import numpy as np
 import joblib
