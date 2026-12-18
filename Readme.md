@@ -108,23 +108,22 @@ See the ```/examples``` folder for more notebooks demonstrating how to use the c
 
 ## Attribution
 
-If you use this code or derivatives of it, please cite [Anbajagane 2026](https://arxiv.org/abs/2409.03822).
+If you use this code or derivatives of it, please cite [Anbajagane 2026](https://arxiv.org/abs/2607.06692).
 
 ```bibtex
 @ARTICLE{Anbajagane:2026:Vaanam,
        author = {{Anbajagane}, Dhayaa},
-        title = "{Primordial physics in the Nonlinear Universe}",
+        title = "{Primordial Physics in the Nonlinear Universe: Towards particle constraints using the Weak lensing, Thermal SZ, and X-ray fields}",
       journal = {arXiv e-prints},
-     keywords = {Astrophysics - Cosmology and Nongalactic Astrophysics, Astrophysics - Astrophysics of Galaxies},
+     keywords = {Astrophysics - Cosmology and Nongalactic Astrophysics},
          year = 2026,
-        month = sep,
-          eid = {arXiv:2409.03822},
-        pages = {arXiv:2409.03822},
+        month = jul,
+          eid = {arXiv:2607.06692},
+        pages = {arXiv:2607.06692},
 archivePrefix = {arXiv},
-       eprint = {2409.03822},
+       eprint = {2607.06692},
  primaryClass = {astro-ph.CO},
-       adsurl = {https://ui.adsabs.harvard.edu/abs/2024arXiv240903822A},
-      adsnote = {Provided by the SAO/NASA Astrophysics Data System}
+          url = {https://arxiv.org/abs/2607.06692}
 }
 ```
 
