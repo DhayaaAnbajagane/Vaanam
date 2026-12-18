@@ -1,3 +1,12 @@
+"""
+Analytic multifrequency power-spectrum templates for the CMB and its foregrounds.
+
+Each :class:`Component` pairs an angular power spectrum (:class:`Cls`) with an SED to give
+cross-frequency spectra. The templates are the Planck 2018 lensed CMB temperature spectrum
+(:class:`CMBLensedTemperatureP18`) and the George et al. kSZ, tSZ, Poisson and clustered
+infrared, and radio foregrounds.
+"""
+
 import numpy as np
 from scipy import interpolate
 import os

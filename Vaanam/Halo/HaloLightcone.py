@@ -1,3 +1,11 @@
+"""
+Halo lightcones built from periodic simulation boxes, and their number-density maps.
+
+:class:`MakeLightcone` replicates halo catalogs to build a curved-sky lightcone,
+:class:`MakeNumberDensityShells` pixelizes it into redshift shells, and
+:class:`MakeNumberDensityBins` combines those shells into tomographic bins.
+"""
+
 import numpy as np
 from scipy import interpolate
 from astropy.cosmology import Flatw0waCDM

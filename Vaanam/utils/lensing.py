@@ -1,3 +1,10 @@
+r"""
+Convergence-shear conversions and the intrinsic-alignment normalization.
+
+:func:`kappa_to_shear` and :func:`shear_to_kappa` convert between curved-sky convergence and
+shear maps by Kaiser-Squires inversion, and :func:`compute_rho_c1` gives
+:math:`\rho_{\mathrm{crit},0}C_1`.
+"""
 
 import numpy as np
 import healpy as hp

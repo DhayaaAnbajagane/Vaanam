@@ -1,3 +1,11 @@
+"""
+Base classes for parallel processing of maps and for tomographic binning.
+
+:class:`BaseMemmapParallel` configures joblib parallelism with memory-mapped arrays and is
+the parent class of many map makers in Vaanam. :class:`MakeTomographicBins` combines radial
+shell maps into tomographic bins, using :func:`integrated_weights` to integrate the redshift
+distributions over the shells.
+"""
 
 import numpy as np
 import healpy as hp

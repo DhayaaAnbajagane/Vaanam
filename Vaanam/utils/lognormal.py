@@ -1,3 +1,11 @@
+"""
+Angular power spectra of lognormal fields and of their underlying Gaussian fields.
+
+:func:`lognormal_gaussian_cl` and :func:`gaussian_lognormal_cl` convert between the two
+through the exact relation between their correlation functions, which :func:`cl2corr` and
+:func:`corr2cl` evaluate by Gauss-Legendre quadrature.
+"""
+
 import numpy as np
 
 __all__ = ['cl2corr', 'corr2cl', 'lognormal_gaussian_cl', 'gaussian_lognormal_cl']

@@ -1,3 +1,11 @@
+"""
+Harmonic-space internal linear combination (ILC) component separation.
+
+:class:`BaseILC` builds the multifrequency covariance from a beam model and a set of sky and
+noise components. :class:`MinVarILC` computes minimum-variance weights that preserve a
+target SED, and :class:`MVtSZMaker` specializes this to the thermal-SZ signal.
+"""
+
 import numpy as np
 import healpy as hp
 from scipy import linalg

@@ -1,3 +1,11 @@
+"""
+Instrumental and atmospheric noise models for CMB experiments.
+
+:class:`NoiseCls` is a white-plus-atmospheric noise spectrum, and :class:`NoiseComponent`
+holds one per observing band. Subclasses such as :class:`NoisePlanck`, :class:`NoiseSPT3G`
+and :class:`NoiseSO` give the temperature-noise parameters of specific experiments.
+"""
+
 import numpy as np, copy
 
 __all__ = ['NoiseCls', 'NoiseComponent', 'NoiseSPT3G', 'NoiseACTDR6', 

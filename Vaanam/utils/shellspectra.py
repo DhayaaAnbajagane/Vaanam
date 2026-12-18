@@ -1,3 +1,11 @@
+"""
+Angular auto- and cross-spectra of tophat matter shells.
+
+:func:`shell_cls_ccl` computes them with CCL, combining non-Limber linear spectra with a
+Limber nonlinear boost, and :func:`banded_cls_from_function` builds the same banded array
+from a user-supplied function.
+"""
+
 import numpy as np
 import joblib
 from scipy import special, interpolate

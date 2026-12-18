@@ -1,3 +1,11 @@
+"""
+Fast and reproducible random sampling.
+
+:func:`poisson_sample_fast` transforms uniform variates into Poisson samples, and
+:func:`keyed_uniform` generates uniform variates deterministically from a seed and pixel and
+object identifiers.
+"""
+
 import numpy as np
 from numba import njit
 from scipy import stats

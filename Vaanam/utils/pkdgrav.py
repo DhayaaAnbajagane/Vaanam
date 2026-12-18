@@ -1,3 +1,10 @@
+"""
+Reader for PKDGRAV halo catalogs.
+
+:func:`process_pkdgrav_halos` converts a PKDGRAV halo catalog to the standard lightcone
+catalog format, in comoving Mpc and solar masses.
+"""
+
 import numpy as np
 from astropy import units as u
 from astropy.cosmology import Flatw0waCDM

@@ -1,3 +1,11 @@
+"""
+Lensed CMB temperature and polarization maps.
+
+:class:`MakeLensedCMB` evaluates unlensed CMB maps at deflected positions, taken either from
+:class:`~Vaanam.Kappa.RayTracing.MakeRayTracedShells` or from :func:`deflect_from_kappa`, which computes
+them from a convergence map in the Born approximation.
+"""
+
 import numpy as np
 import healpy as hp
 import joblib, os, gc
@@ -20,7 +28,7 @@ def deflect_from_kappa(kappa, lmax = None):
     along a great circle, i.e. the usual remapping
     :math:`\tilde{X}(\hat{n}) = X(\hat{n} + \nabla\phi)` with
     :math:`\phi = -\psi`. The output has the same format as the ``'beta'``
-    and ``'rotation'`` outputs of :class:`Vaanam.Kappa.MakeRayTracedShells`.
+    and ``'rotation'`` outputs of :class:`~Vaanam.Kappa.RayTracing.MakeRayTracedShells`.
 
     Parameters
     ----------
@@ -114,7 +122,7 @@ class MakeLensedCMB(BaseMemmapParallel):
     frame in the local :math:`(\hat{\theta}, \hat{\phi})` basis at
     :math:`\boldsymbol{\beta}`. The positions and :math:`\rho` come from the
     ``'beta'`` and ``'rotation'`` outputs of
-    :class:`Vaanam.Kappa.MakeRayTracedShells`, or from
+    :class:`~Vaanam.Kappa.RayTracing.MakeRayTracedShells`, or from
     :func:`deflect_from_kappa` in the Born approximation.
 
     By default the unlensed fields are evaluated at the deflected positions

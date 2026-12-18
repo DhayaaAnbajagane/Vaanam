@@ -1,3 +1,12 @@
+"""
+Radio-source luminosity functions following Li et al.
+
+:class:`BaseL21Luminosity` implements the luminosity function, its luminosity moments,
+sampling, halo-occupation number density and bias, and source counts.
+:class:`L21FRILuminosity` and :class:`L21FRIILuminosity` supply the parameters of the FRI
+and FRII populations.
+"""
+
 import numpy as np
 from scipy import interpolate
 

@@ -1,3 +1,10 @@
+"""
+Shell-dependent angular transfer functions applied to density shells.
+
+:class:`TransferFunc` interpolates a transfer function tabulated in redshift and multipole,
+and :class:`TransferMap` filters each shell with it and sums the results into one map.
+"""
+
 import numpy as np
 import healpy as hp
 from scipy import interpolate
