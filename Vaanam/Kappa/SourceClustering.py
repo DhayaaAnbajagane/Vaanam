@@ -30,7 +30,10 @@ class MakeKappaBinsSC(MakeTomographicBins):
     NSIDE : int, optional
         HEALPix resolution parameter of the input and output maps.
     n_jobs : int, optional
-        Number of parallel workers. A value of ``-1`` uses all available CPUs.
+        Number of parallel workers. A value of ``-1`` uses all CPUs available
+        to the job. Each worker converts one shell to shear and needs about
+        4 GB at ``NSIDE = 2048`` (scaling with the number of pixels), so choose
+        ``n_jobs`` to fit the available memory.
     tmp_path : str, optional
         Directory used to store temporary memory-mapped arrays.
     max_nbytes : int or str, optional
@@ -71,8 +74,9 @@ class MakeKappaBinsSC(MakeTomographicBins):
         NSIDE : int, optional
             HEALPix resolution parameter.
         n_jobs : int, optional
-            Number of parallel workers. A value of ``-1`` uses all available
-            CPUs.
+            Number of parallel workers. A value of ``-1`` uses all CPUs
+            available to the job. Each worker needs about 4 GB at
+            ``NSIDE = 2048``; see the class documentation.
         tmp_path : str, optional
             Directory used for temporary memory-mapped arrays.
         max_nbytes : int or str, optional
