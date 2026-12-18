@@ -32,9 +32,6 @@ project = 'Vaanam'
 copyright = '2026, Anbajagane'
 author = 'Dhayaa Anbajagane'
 
-release = '1.0'
-version = '1.0.0'
-
 # -- General configuration
 
 extensions = [
@@ -50,6 +47,11 @@ extensions = [
 intersphinx_mapping = {
     'python': ('https://docs.python.org/3/', None),
     'sphinx': ('https://www.sphinx-doc.org/en/master/', None),
+    'numpy': ('https://numpy.org/doc/stable/', None),
+    'scipy': ('https://docs.scipy.org/doc/scipy/', None),
+    'astropy': ('https://docs.astropy.org/en/stable/', None),
+    'healpy': ('https://healpy.readthedocs.io/en/latest/', None),
+    'joblib': ('https://joblib.readthedocs.io/en/stable/', None),
 }
 intersphinx_disabled_domains = ['std']
 
