@@ -18,6 +18,22 @@ or alternatively you can download the repo yourself and set it up,
 
 This will keep the source files in the location you git clone'd from.
 
+Optional dependencies
+---------------------
+
+A few features need packages beyond the core dependencies. The extended install,
+``pip install -e ".[ext]"``, adds both of them:
+
+* ``ducc0``, for faster spherical-harmonic transforms (see below).
+* ``pyccl>=3``, for the CCL helpers (``utils.shell_cls_ccl`` and the radio source models
+  in ``CMB.Foregrounds.Radio``). Vaanam uses the CCL v3 interface and raises an error with
+  older versions. ``pip`` builds CCL from source, which needs CMake and SWIG, so we
+  recommend installing it from conda-forge instead: ``conda install -c conda-forge
+  'pyccl>=3'``. The ``environment.yaml`` file includes it.
+
+The example notebooks use a few further packages (e.g. ``camb``, ``fitsio``, ``matplotlib``),
+which are not installed with Vaanam.
+
 Faster transforms (optional)
 ----------------------------
 
@@ -30,7 +46,7 @@ two backends give the same results to floating-point precision. To use it, run
 
     pip install ducc0
 
-or install Vaanam with ``pip install -e ".[fast]"``. The backend can be switched at any
+or use the extended install, ``pip install -e ".[ext]"``. The backend can be switched at any
 time, for example to run a routine on ``healpy``:
 
 .. code-block:: python

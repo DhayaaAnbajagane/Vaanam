@@ -6,15 +6,16 @@ channels:
   - defaults
 
 dependencies:
-  - numpy==1.* #Avoid using numpy 2.0
+  - numpy>=2
   - scipy>=1.12
   - joblib
   - tqdm
   - healpy
   - astropy
+  - pyccl>=3 #Used by the CCL helpers (utils.shell_cls_ccl, CMB radio sources). From conda, since pip builds it from source.
 
   - ipykernel #Used just for putting env in jupyter kernel
-  - pip  
+  - pip
 
   - pip:
     - numba

@@ -1,6 +1,7 @@
 import numpy as np
 import joblib
 from scipy import special, interpolate
+from ._ccl import import_pyccl
 
 __all__ = ['shell_cls_ccl', 'banded_cls_from_function']
 
@@ -231,7 +232,7 @@ def shell_cls_ccl(cosmo, z_bin_edges, lmax, n_band, weight = 'volume', l_limber 
         :class:`Vaanam.Kappa.ConditionalLognormalShells`.
     """
 
-    import pyccl as ccl
+    ccl = import_pyccl('shell_cls_ccl')
 
     z_bin_edges = np.asarray(z_bin_edges, dtype = np.float64)
     n_shells    = z_bin_edges.size - 1

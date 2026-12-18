@@ -19,14 +19,17 @@ dependencies = [
   "healpy",
   "astropy",
   "scipy>=1.12",
-  "numpy==1.*",
+  "numpy>=1.21",
   "joblib",
   "numba"
 ]
 dynamic = ["version"]
 
 [project.optional-dependencies]
-fast = ["ducc0"]   #faster spherical-harmonic transforms, see Vaanam.utils.sht
+#Extended install: ducc0 for faster spherical-harmonic transforms (see Vaanam.utils.sht), and pyccl >= 3
+#for the CCL helpers (utils.shell_cls_ccl, CMB radio sources). pip builds pyccl from source (needs CMake
+#and SWIG); conda-forge has binaries: `conda install -c conda-forge 'pyccl>=3'`. environment.yaml includes it.
+ext = ["ducc0", "pyccl>=3"]
 
 [project.urls]
 Homepage   = "https://github.com/DhayaaAnbajagane/Vaanam"

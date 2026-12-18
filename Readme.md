@@ -34,7 +34,9 @@ A detailed documentation is available at [readthedocs](https://Vaanam.readthedoc
 
 ## Environment
 
-The ```Vaanam``` pipeline is designed to have minimal dependencies on external packages. The ```environment.yaml``` file can be used to create an environment that contains all necessary packages prior to your installation. We only specify one hard version requirements, which is  ```numpy==1.*```, to avoid API-breaking changes.
+The ```Vaanam``` pipeline is designed to have minimal dependencies on external packages. The ```environment.yaml``` file can be used to create an environment that contains all necessary packages prior to your installation. Vaanam works with numpy 1.21 or later, including numpy 2. The ```environment.yaml``` file installs numpy 2, since current conda-forge builds of ```healpy``` and ```pyccl``` are compiled against it (some of them fail to import with numpy 1).
+
+The extended install, ```pip install -e ".[ext]"```, adds the optional dependencies: ```ducc0``` (faster transforms) and ```pyccl>=3``` (for the CCL helpers). Since ```pip``` builds CCL from source, we recommend installing ```pyccl``` from conda-forge (```conda install -c conda-forge 'pyccl>=3'```), as the ```environment.yaml``` file does.
 
 
 ## Installation
@@ -55,7 +57,7 @@ pip install -e .
 
 The latter will keep the source files in the location you git cloned from, and is useful if you are developing on the pipeline and are making frequent edits to it.
 
-All spherical-harmonic transforms go through ```Vaanam.utils.sht```, which uses [ducc0](https://pypi.org/project/ducc0/) if it is installed (1.5 to 4 times faster for maps with NSIDE >= 512) and ```healpy``` otherwise. Install it with ```pip install ducc0``` (or ```pip install -e ".[fast]"```). The two backends give the same results to floating-point precision, and you can switch between them at any time, e.g. ```with Vaanam.utils.sht.use_backend('healpy'): ...```. See ```examples/11_SHT_Backends.ipynb```.
+All spherical-harmonic transforms go through ```Vaanam.utils.sht```, which uses [ducc0](https://pypi.org/project/ducc0/) if it is installed (1.5 to 4 times faster for maps with NSIDE >= 512) and ```healpy``` otherwise. Install it with ```pip install ducc0``` (or use the extended install, ```pip install -e ".[ext]"```). The two backends give the same results to floating-point precision, and you can switch between them at any time, e.g. ```with Vaanam.utils.sht.use_backend('healpy'): ...```. See ```examples/11_SHT_Backends.ipynb```.
 
 
 ## Quickstart
