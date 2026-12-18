@@ -34,7 +34,7 @@ A detailed documentation is available at [readthedocs](https://Vaanam.readthedoc
 
 ## Environment
 
-The ```Vaanam``` pipeline is designed to have minimal dependencies on external packages. The ```environment.yaml``` file can be used to create an environment that contains all necessary packages prior to your installation. Vaanam works with numpy 1.21 or later, including numpy 2. The ```environment.yaml``` file installs numpy 2, since current conda-forge builds of ```healpy``` and ```pyccl``` are compiled against it (some of them fail to import with numpy 1).
+The ```Vaanam``` pipeline is designed to have minimal dependencies on external packages. The ```environment.yaml``` file can be used to create an environment that contains all necessary packages prior to your installation. Vaanam works with numpy 1.21 or later, including numpy 2. The ```environment.yaml``` file uses only the conda-forge channel and lets it pick a consistent numpy: numpy 2 on Python 3.10 and later, and numpy 1.26 on Python 3.9, whose last conda-forge builds of ```astropy``` are compiled against numpy 1.
 
 The extended install, ```pip install -e ".[ext]"```, adds the optional dependencies: ```ducc0``` (faster transforms) and ```pyccl>=3``` (for the CCL helpers). Since ```pip``` builds CCL from source, we recommend installing ```pyccl``` from conda-forge (```conda install -c conda-forge 'pyccl>=3'```), as the ```environment.yaml``` file does.
 

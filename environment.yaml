@@ -1,12 +1,11 @@
 name: Vaanam_env
 
+#conda-forge only: with other channels, Python 3.9 resolved to an old astropy build compiled against numpy 1
 channels:
   - conda-forge
-  - anaconda
-  - defaults
 
 dependencies:
-  - numpy>=2
+  - numpy>=1.21 #Resolves to numpy 2 on Python >= 3.10 and to numpy 1.26 on Python 3.9
   - scipy>=1.12
   - joblib
   - tqdm
