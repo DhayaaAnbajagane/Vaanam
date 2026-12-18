@@ -9,7 +9,7 @@ import joblib, os, gc
 
 from ..utils import MakeTomographicBins, BaseMemmapParallel
 
-__all__ = ['MakeKappaShells', 'MakeKappaBins', 'MakeMapFromCat']
+__all__ = ['MakeKappaShells', 'MakeKappaMap', 'MakeKappaBins', 'MakeMapFromCat']
 
 
 def kappa_prefactor(H0, om0, length_unit='Mpc'):
@@ -216,6 +216,95 @@ class MakeKappaShells(BaseMemmapParallel):
 
         return kappa
     
+
+class MakeKappaMap(object):
+    r"""
+    Born-approximation convergence for a single source plane.
+
+    Intended for CMB lensing, where the source is the last scattering surface
+    and the density shells (e.g. simulated shells followed by those from
+    :class:`ConditionalLognormalShells`) extend up to it. The convergence is
+
+    .. math::
+
+        \kappa(\hat{\mathbf{n}}) =
+        \frac{3\Omega_{\mathrm{m}}H_0^2}{2c^2}
+        \sum_j \Delta\chi_j\,
+        \frac{\chi_j(\chi_s-\chi_j)}{\chi_s\,a_j}\,
+        \delta_j(\hat{\mathbf{n}}),
+
+    with :math:`\chi_j` the comoving centre of shell :math:`j`, as in
+    :class:`MakeKappaShells`.
+
+    Parameters
+    ----------
+    OmegaM, h, w0, wa : float
+        Cosmological parameters, as in :class:`MakeKappaShells`.
+    z_bin_edges : array_like
+        Redshift edges of the density shells. The last edge cannot lie beyond
+        the source.
+    z_source : float, optional
+        Source redshift. Defaults to last scattering, :math:`z_* = 1100`.
+    z_shell : {'inner', 'center'} or array_like, optional
+        Redshift used for :math:`a_j`. ``'inner'`` matches
+        :class:`MakeKappaShells`; ``'center'`` is appropriate for shells
+        generated from theory spectra. See
+        :func:`Vaanam.Kappa.RayTracing.shell_redshifts`.
+
+    Attributes
+    ----------
+    weights : numpy.ndarray
+        Lensing weight of each shell.
+    """
+
+    def __init__(self, OmegaM, h, w0, wa, z_bin_edges, z_source = 1100., z_shell = 'inner'):
+
+        from .RayTracing import shell_redshifts
+
+        self.cosmo_fiducial = Flatw0waCDM(H0 = h * 100. * u.km / u.s / u.Mpc, Om0 = OmegaM, w0 = w0, wa = wa)
+        self.z_bin_edges    = np.asarray(z_bin_edges, dtype = np.float64)
+        self.z_source       = z_source
+
+        assert self.z_bin_edges[-1] <= z_source, "Density shells cannot extend beyond the source"
+
+        z = np.expm1(np.linspace(0, np.log1p(max(self.z_bin_edges)), 5000)) #uniform in ln(1 + z), keeps chi(z) strictly increasing
+        d = self.cosmo_fiducial.comoving_distance(z).value
+        reverse_interp = interpolate.CubicSpline(d, z)
+
+        comoving_edges  = self.cosmo_fiducial.comoving_distance(self.z_bin_edges).value
+        comoving_centre = 0.5 * (comoving_edges[1:] + comoving_edges[:-1])
+        chi_s           = self.cosmo_fiducial.comoving_distance(z_source).value
+        a_shell         = 1 / (1 + shell_redshifts(self.z_bin_edges, comoving_edges, reverse_interp, z_shell))
+
+        self.weights = (kappa_prefactor(self.cosmo_fiducial.H0, self.cosmo_fiducial.Om0, length_unit = 'Mpc')
+                        * np.diff(comoving_edges) * comoving_centre * (chi_s - comoving_centre) / (chi_s * a_shell))
+
+
+    def process(self, density_shells):
+        r"""
+        Sum the density shells with their lensing weights.
+
+        Parameters
+        ----------
+        density_shells : array_like or iterable
+            Overdensity maps ordered as ``z_bin_edges``: an array of shape
+            ``(n_shells, n_pix)`` or an iterable yielding one map per shell
+            (e.g. a generator), so the shells need not be held in memory.
+
+        Returns
+        -------
+        kappa : numpy.ndarray
+            Convergence map.
+        """
+
+        kappa, n = 0, 0
+        for n, d in enumerate(density_shells):
+            kappa = kappa + self.weights[n] * np.asarray(d, dtype = np.float64)
+
+        assert n + 1 == self.weights.size, f"Expected {self.weights.size} shells, got {n + 1}"
+
+        return kappa
+
 
 class MakeKappaBins(MakeTomographicBins):
     r"""

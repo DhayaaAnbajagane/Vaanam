@@ -1,10 +1,9 @@
 import numpy as np
 from scipy import interpolate
-from astropy.cosmology import FlatwCDM
-from astropy import units as u
-import joblib, os, gc
 
-from ..constants import c
+from ...utils._ccl import import_pyccl
+from scipy.integrate import trapezoid
+
 
 __all__ = ['BaseL21Luminosity', 'L21FRILuminosity', 'L21FRIILuminosity']
 
@@ -146,7 +145,7 @@ class BaseL21Luminosity:
         for i in range(z.size):
             
             dphidL = self.evaluate(Lrange, z[i])
-            out[i] = np.trapz(dphidL * np.power(Lrange, Lpower), log10L)
+            out[i] = trapezoid(dphidL * np.power(Lrange, Lpower), log10L)
 
         if out.size == 1: out = out[0]
         
@@ -356,7 +355,7 @@ class BaseL21Luminosity:
         M   = np.geomspace(self.M_min, 1e16, 100)
         HMF = self.hmf(M, z)
         N   = self._get_N0(z) * np.power(M / self.M0, self.eta)
-        nr  = np.trapz(N * HMF, np.log10(M))
+        nr  = trapezoid(N * HMF, np.log10(M))
 
         #Fudge factor. I needed to include this to match the Sehgal counts
         #Li++ note they tweaked Lmin so they matched observations (since Lmin
@@ -388,8 +387,8 @@ class BaseL21Luminosity:
         N   = self._get_N0(z) * np.power(M / self.M0, self.eta)
         b   = self.bias(M, z)
 
-        nr  = np.trapz(N * HMF * b, np.log10(M))
-        dnr = np.trapz(N * HMF,     np.log10(M))
+        nr  = trapezoid(N * HMF * b, np.log10(M))
+        dnr = trapezoid(N * HMF,     np.log10(M))
         bef = nr / dnr
 
         return bef
@@ -430,18 +429,15 @@ class BaseL21Luminosity:
             Halo mass function returned by CCL.
         """
         #Import within function (not module) so user can easily rewrite to remove CCL dependency
-        try:
-            import pyccl as ccl
-        except:
-            raise ImportError("Could not import pyccl. Either implement your own hmf routine or install ccl")
+        ccl = import_pyccl('a halo mass function; or implement your own hmf routine')
         
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c = 0.251, Omega_b = 0.049, h = 0.7, sigma8 = 0.8, n_s = 0.96)
-            h         = ccl_cosmo.comso.param.h
+            h         = ccl_cosmo['h']
 
         else:
             ccl_cosmo = self.ccl_cosmo
-            h         = ccl_cosmo.cosmo.params.h
+            h         = ccl_cosmo['h']
 
         hmf = ccl.halos.hmfunc.MassFuncTinker10(mass_def = '200c')
         pM  = hmf(ccl_cosmo, M / h, 1/(1 + z))
@@ -466,17 +462,14 @@ class BaseL21Luminosity:
             Linear halo bias.
         """
         #Import within function (not module) so user can easily rewrite to remove CCL dependency
-        try:
-            import pyccl as ccl
-        except:
-            raise ImportError("Could not import pyccl. Either implement your own bias routine or install ccl")
+        ccl = import_pyccl('a halo bias; or implement your own bias routine')
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c = 0.251, Omega_b = 0.049, h = 0.7, sigma8 = 0.8, n_s = 0.96)
             h         = 0.7
 
         else:
             ccl_cosmo = self.ccl_cosmo
-            h         = ccl_cosmo.cosmo.params.h
+            h         = ccl_cosmo['h']
 
         bias = ccl.halos.HaloBiasTinker10(mass_def = '200c')
         bM   = bias(ccl_cosmo, M / h, 1/(1 + z))
@@ -500,10 +493,7 @@ class BaseL21Luminosity:
             Comoving radial distance in Mpc.
         """
         #Import within function (not module) so user can easily rewrite to remove CCL dependency
-        try:
-            import pyccl as ccl
-        except:
-            raise ImportError("Could not import pyccl. Either implement your own comoving distance routine or install ccl")
+        ccl = import_pyccl('comoving distances; or implement your own comoving distance routine')
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c=0.251, Omega_b=0.049, h=0.7, sigma8=0.8, n_s=0.96)
         else:
@@ -529,10 +519,7 @@ class BaseL21Luminosity:
             Dimensionless expansion rate :math:`H(z)/H_0`.
         """
         #Import within function (not module) so user can easily rewrite to remove CCL dependency
-        try:
-            import pyccl as ccl
-        except:
-            raise ImportError("Could not import pyccl. Either implement your own Ez routine or install ccl")
+        ccl = import_pyccl('E(z); or implement your own Ez routine')
         
         if self.ccl_cosmo is None:
             ccl_cosmo = ccl.Cosmology(Omega_c=0.251, Omega_b=0.049, h=0.7, sigma8=0.8, n_s=0.96)
@@ -559,7 +546,7 @@ class BaseL21Luminosity:
             Differential comoving volume per redshift and solid angle.
         """
         c_km_s = 299792.458
-        h      = self.ccl_cosmo.cosmo.params.h if self.ccl_cosmo is not None else 0.7
+        h      = self.ccl_cosmo['h'] if self.ccl_cosmo is not None else 0.7
         H0     = 100.0 * h
         DM     = self.comoving_distance_Mpc(z)
         Hz     = H0 * self.Ez(z)
@@ -666,7 +653,7 @@ class BaseL21Luminosity:
             jac  = 1.0 / (S * np.log(10.0))
             
             integrand = self.dVdz_dOmega(z) * phi * jac
-            out[i]    = np.trapz(integrand, z)
+            out[i]    = trapezoid(integrand, z)
 
         return out if np.ndim(S_Jy) else out[0]
 

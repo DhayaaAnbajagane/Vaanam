@@ -1,12 +1,12 @@
 import numpy as np
 import healpy as hp
-from scipy import linalg
 
 from .Noise import NoisePlanck, NoiseSPT3G, NoiseACTDR6, NoiseSO, NoiseASO, NoiseS4Wide
 from .Foregrounds.Analytic import (CMBLensedTemperatureP18, kSZG15, RadioG15, 
                                    InfraredClusteredG15, InfraredPoissonG15)
 from .Beam import BeamSPT, BeamSO, BeamASO, BeamPlanck, BeamS4Wide, BeamACT
 from .ILC import MVtSZMaker, BaseILC
+from ..utils import sht
 
 BASE_FOREGROUND = [CMBLensedTemperatureP18(), InfraredClusteredG15(), 
                    InfraredPoissonG15(), RadioG15(), kSZG15()]
@@ -144,7 +144,7 @@ class BaseSimMap(BaseILC):
 
         alms = self._generate_correlated_alms(C_ell = C_ell,lmax = lmax,seed = seed)
 
-        Maps = np.array([hp.alm2map(alm, NSIDE, lmax = lmax, pixwin = pixwin) for alm in alms])
+        Maps = np.array([sht.alm2map(alm, NSIDE, lmax = lmax, pixwin = pixwin) for alm in alms])
 
         return Maps
 

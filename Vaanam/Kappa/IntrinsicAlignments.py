@@ -1,5 +1,4 @@
 import numpy as np
-import healpy as hp
 from scipy import interpolate, integrate
 from astropy.cosmology import Flatw0waCDM
 from astropy import units as u

@@ -1,4 +1,9 @@
-# tests/test_imports.py
+"""Import tests for the whole package.
+
+Test index:
+    test_explicit_module_imports: each public module and submodule imports cleanly.
+    test_walk_all_vaanam_modules_import_cleanly: every module found under Vaanam imports cleanly.
+"""
 
 import importlib
 import pkgutil
@@ -26,6 +31,7 @@ EXPLICIT_MODULES = [
     "Vaanam.CMB.Noise",
     "Vaanam.CMB.SED",
     "Vaanam.CMB.Surveys",
+    "Vaanam.CMB.Lensing",
     "Vaanam.CMB.constants",
 
     # CMB foregrounds
@@ -40,6 +46,9 @@ EXPLICIT_MODULES = [
     # Kappa
     "Vaanam.Kappa.IntrinsicAlignments",
     "Vaanam.Kappa.Kappa",
+    "Vaanam.Kappa.RayTracing",
+    "Vaanam.Kappa._raytrace_kernels",
+    "Vaanam.Kappa.ShellExtension",
     "Vaanam.Kappa.ReducedShear",
     "Vaanam.Kappa.SourceClustering",
 
@@ -58,6 +67,9 @@ EXPLICIT_MODULES = [
     "Vaanam.utils.Transfer",
     "Vaanam.utils.erosita",
     "Vaanam.utils.lensing",
+    "Vaanam.utils.lognormal",
+    "Vaanam.utils.shellspectra",
+    "Vaanam.utils.sht",
     "Vaanam.utils.mapops",
     "Vaanam.utils.pkdgrav",
     "Vaanam.utils.rockstar",

@@ -1,10 +1,8 @@
 import numpy as np
-from scipy import interpolate
 from astropy.cosmology import FlatwCDM
 import healpy as hp
 from astropy import units as u
 import joblib
-import warnings
 
 __all__ = ['MakeLightconeShell']
 

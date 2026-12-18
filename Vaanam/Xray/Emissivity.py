@@ -240,7 +240,7 @@ def _native_column(data, name, dtype=None):
     arr = np.asarray(data[name])
 
     if arr.dtype == object:
-        return np.array(arr, copy=False)
+        return np.asarray(arr)
 
     if dtype is None:
         # copy=True is intentional: it detaches from the FITS_rec/memmap and

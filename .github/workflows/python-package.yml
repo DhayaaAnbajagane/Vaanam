@@ -12,11 +12,15 @@ on:
 jobs:
   build:
 
-    runs-on: ubuntu-latest
+    # Python 3.9 is not available on the Ubuntu 26.04 hosted image.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.9", "3.10", "3.11"]
+        # Spherical-harmonic transforms run on healpy, or on ducc0 when it is installed.
+        # Test both, so the ducc0 tests (skipped without it) run and agree with healpy.
+        sht-backend: ["healpy", "ducc0"]
 
     steps:
     - uses: actions/checkout@v4
@@ -48,10 +52,22 @@ jobs:
         python -m pip install --upgrade pip
         python -m pip install flake8 pytest
 
-    - name: Install BaryonForge
+    - name: Install Vaanam
       shell: micromamba-shell {0}
       run: |
         pip install -v .
+
+    - name: Install ducc0 (optional transform backend)
+      if: matrix.sht-backend == 'ducc0'
+      shell: micromamba-shell {0}
+      run: |
+        python -m pip install ducc0
+
+    - name: Check the transform backend
+      shell: micromamba-shell {0}
+      run: |
+        cd tests
+        python -c "from Vaanam.utils import sht; print(sht.get_backend()); assert sht.get_backend() == '${{ matrix.sht-backend }}'"
   
     - name: Lint with flake8
       shell: micromamba-shell {0}

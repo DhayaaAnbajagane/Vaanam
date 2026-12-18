@@ -6,6 +6,8 @@ from astropy import units as u
 import joblib, os, gc
 
 from .Base import BaseMemmapParallel
+from . import sht
+from scipy.integrate import trapezoid
 
 __all__ = ['TransferFunc', 'TransferMap']
 
@@ -84,7 +86,7 @@ class TransferFunc:
         z_in = np.linspace(z_min, z_max, 100)
         pts  = np.stack(np.meshgrid(z_in, ell, indexing='ij'), axis=-1).reshape(-1, 2)
         Tell = self.interp(pts).reshape(z_in.size, ell.size)
-        Tell = np.trapz(Tell, z_in, axis = 0) / (z_max - z_min)
+        Tell = trapezoid(Tell, z_in, axis = 0) / (z_max - z_min)
 
         return Tell
         
@@ -222,13 +224,15 @@ class TransferMap(BaseMemmapParallel):
         ells  = np.arange(lmax + 1)
 
         np.save(path, X); del X; gc.collect()
+        backend = sht.get_backend() #Worker processes do not inherit the backend, so pass it on
 
         def single_run(i):
             X = np.load(path, mmap_mode = 'r')
             t = self.T_ell.eval(ells, self.z_bin_edges[i], self.z_bin_edges[i+1]) * self.delta_chi[i]
-            X = hp.map2alm(X[i], use_pixel_weights = True)
-            hp.almxfl(X, t, inplace = True)
-            X = hp.alm2map(X, hp.npix2nside(shape[1]), inplace = False, pixwin = False)
+            with sht.use_backend(backend):
+                X = sht.map2alm(X[i])
+                hp.almxfl(X, t, inplace = True)
+                X = sht.alm2map(X, hp.npix2nside(shape[1]))
 
             return i, X
 
