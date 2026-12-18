@@ -8,8 +8,8 @@
 <p>&nbsp;</p>
 
 [![License](https://img.shields.io/badge/license-GPL-blue.svg)](LICENSE)
-[![Python Version](https://img.shields.io/badge/python-3.6%2B-blue.svg)](https://www.python.org/downloads/)
-[![Documentation Status](https://img.shields.io/readthedocs/aarambam?color=blue)](https://aarambam.readthedocs.io/en/latest)
+[![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
+[![Documentation Status](https://img.shields.io/readthedocs/vaanam?color=blue)](https://vaanam.readthedocs.io/en/latest)
 
 ## Overview
 
@@ -24,7 +24,10 @@
 - **Particles and catalogs**: Work directly with particle catalogs to create lightcones, or similarly work with halo catalogs to generate lightcones or produce other fields.
 
 
-- **Parallelized**: All map-making steps are parallelized under joblib
+- **CMB lensing**: Extend a simulated lightcone to last scattering with conditionally sampled lognormal shells, compute the Born or full-sky multi-plane ray-traced convergence, shear and image rotation, and lens CMB temperature and polarization maps.
+
+
+- **Parallelized and fast**: Map-making steps are parallelized under joblib, ray tracing and lensing run in compiled numba kernels, and spherical-harmonic transforms can use ducc0 for a further speed-up (see below).
 
 
 A detailed documentation is available at [readthedocs](https://Vaanam.readthedocs.io/en/latest).

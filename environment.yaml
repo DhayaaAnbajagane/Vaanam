@@ -18,3 +18,4 @@ dependencies:
 
   - pip:
     - numba
+    # - ducc0 #Optional: 1.5 to 4 times faster spherical-harmonic transforms (see Vaanam.utils.sht)

@@ -11,6 +11,7 @@
    :maxdepth: 4
 
    installation
+   quickstart
    modules
 
 Indices and tables
