@@ -60,7 +60,6 @@ EXPLICIT_MODULES = [
     "Vaanam.Xray.Bandpass",
     "Vaanam.Xray.Counts",
     "Vaanam.Xray.Emissivity",
-    "Vaanam.Xray.Surveys",
 
     # utils
     "Vaanam.utils.Base",
