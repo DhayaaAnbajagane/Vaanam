@@ -2,28 +2,25 @@
 
 import os
 import sys
-sys.path.insert(0, os.path.abspath('../../'))
-sys.path.insert(0, os.path.abspath('../../../'))
+
+DOCS_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_DIR = os.path.abspath(os.path.join(DOCS_DIR, '..', '..'))
+sys.path.insert(0, REPO_DIR)
+
+#autodoc imports the package to read the docstrings. If that import fails, autodoc only emits
+#warnings and the build "succeeds" with empty API pages, so import it here to fail loudly instead.
+import Vaanam
+
 
 def run_apidoc(_):
-    import os
-    import sys
-    import subprocess
+    #Write one page per (sub)module of the package into api/. This directory is generated on
+    #every build (and git-ignored), so new modules show up without editing any .rst files.
+    from sphinx.ext import apidoc
 
-    subprocess.check_call(['cp', '-r', '../../../latest', '../../../Vaanam'])
-    
-    cmd_path = 'sphinx-apidoc'
-    if hasattr(sys, 'real_prefix'):  # Check to see if we are in a virtualenv
-        # If we are, assemble the path manually
-        cmd_path = os.path.abspath(os.path.join(sys.prefix, 'bin', 'sphinx-apidoc'))
-    
-    for module in ['CMB', 'Halo', 'Kappa', 'Particles', 'Xray', 'utils']:
-        subprocess.check_call([cmd_path, '--force', '--ext-autodoc', '--ext-intersphinx', 
-                            '-e', '-o', '../../docs/source', '../../../Vaanam/Vaanam/' + module, 
-                            '../../../Vaanam/*setup*'])
-        
-    subprocess.check_call([cmd_path, '--force', '--ext-autodoc', '--ext-intersphinx', 
-                        '-e', '-o', '../../docs/source', '../../../Vaanam/Vaanam/', '../../../Vaanam/*setup*'])
+    apidoc.main(['--force', '--separate', '--module-first',
+                 '-o', os.path.join(DOCS_DIR, 'api'),
+                 os.path.join(REPO_DIR, 'Vaanam'),
+                 os.path.join(REPO_DIR, 'Vaanam', '_version.py')])
 
 
 def setup(app):
@@ -57,6 +54,10 @@ intersphinx_mapping = {
 intersphinx_disabled_domains = ['std']
 
 autodoc_member_order = "bysource"
+
+#Render numpy-style "Methods" sections as a plain list. By default napoleon turns each entry into a
+#method directive, which duplicates the method autodoc already documents from its own docstring.
+napoleon_custom_sections = [('Methods', 'params_style')]
 
 templates_path = ['_templates']
 

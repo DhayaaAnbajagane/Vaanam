@@ -1,0 +1,12 @@
+#Requirements for building the documentation (used by .readthedocs.yaml).
+#The package dependencies are needed because autodoc imports Vaanam to read the docstrings.
+numpy>=1.21
+scipy>=1.12
+joblib
+tqdm
+healpy
+astropy
+numba
+
+sphinx==7.4.7
+sphinx-rtd-theme==3.0.2
