@@ -1,6 +1,7 @@
 import numpy as np
 from tqdm import tqdm
 from ..utils import BaseMemmapParallel
+from scipy.integrate import trapezoid
 
 __all__ = ['ApplyHIAbsorption']
 
@@ -27,7 +28,7 @@ class ApplyHIAbsorption(BaseMemmapParallel):
         for i in itr: 
             tau += dE[i] * (np.exp(-HImap * sig[i]) + np.exp(-HImap * sig[i+1]))/2
 
-        assert np.isclose(np.trapz(np.exp(-HImap[0] * sig), E), tau[0]), "Our trapezoid integral does not match np.trapz"
+        assert np.isclose(trapezoid(np.exp(-HImap[0] * sig), E), tau[0]), "Our trapezoid integral does not match scipy's trapezoid"
 
         #Apply normalization
         tau = tau / np.sum(dE)

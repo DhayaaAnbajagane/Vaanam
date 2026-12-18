@@ -37,7 +37,7 @@ def _maps(nside, n, seed = 0):
 def _alms(lmax, n, seed = 1):
     ell = np.arange(lmax + 1)
     np.random.seed(seed)
-    return np.array([hp.synalm(1. / (ell + 1.)**2, lmax = lmax, verbose = False) for _ in range(n)])
+    return np.array([hp.synalm(1. / (ell + 1.)**2, lmax = lmax) for _ in range(n)])
 
 
 def test_backend_switching():

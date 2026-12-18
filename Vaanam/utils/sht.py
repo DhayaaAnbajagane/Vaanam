@@ -266,9 +266,10 @@ def alm2map(alms, nside, lmax = None, pol = True, pixwin = False):
     lmax   = _lmax_of(alms, lmax)
 
     if get_backend() == 'healpy':
-        return np.asarray(hp.alm2map(alms, nside, lmax = lmax, pol = pol, pixwin = pixwin, verbose = False))
+        return np.asarray(hp.alm2map(alms, nside, lmax = lmax, pol = pol, pixwin = pixwin))
 
-    a = np.array(alms, dtype = np.complex128, ndmin = 2, copy = pixwin)
+    a = np.atleast_2d(np.asarray(alms, dtype = np.complex128))
+    if pixwin: a = a.copy()
     polar = pol and len(a) == 3
     if pixwin:
         pw = hp.pixwin(nside, pol = True, lmax = lmax)
@@ -348,7 +349,7 @@ def smoothing(map_in, fwhm = 0.0, beam_window = None, lmax = None, pol = True):
     nside = hp.npix2nside(np.shape(map_in)[-1])
     lmax  = 3 * nside - 1 if lmax is None else lmax
     alms  = map2alm(map_in, lmax = lmax, pol = pol)
-    hp.smoothalm(alms, fwhm = fwhm, beam_window = beam_window, pol = pol, inplace = True, verbose = False)
+    hp.smoothalm(alms, fwhm = fwhm, beam_window = beam_window, pol = pol, inplace = True)
     return alm2map(alms, nside, lmax = lmax, pol = pol)
 
 

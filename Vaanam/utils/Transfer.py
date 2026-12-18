@@ -7,6 +7,7 @@ import joblib, os, gc
 
 from .Base import BaseMemmapParallel
 from . import sht
+from scipy.integrate import trapezoid
 
 __all__ = ['TransferFunc', 'TransferMap']
 
@@ -85,7 +86,7 @@ class TransferFunc:
         z_in = np.linspace(z_min, z_max, 100)
         pts  = np.stack(np.meshgrid(z_in, ell, indexing='ij'), axis=-1).reshape(-1, 2)
         Tell = self.interp(pts).reshape(z_in.size, ell.size)
-        Tell = np.trapz(Tell, z_in, axis = 0) / (z_max - z_min)
+        Tell = trapezoid(Tell, z_in, axis = 0) / (z_max - z_min)
 
         return Tell
         

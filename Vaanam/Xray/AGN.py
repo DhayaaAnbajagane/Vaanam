@@ -6,6 +6,7 @@ import joblib, os, gc
 
 from .Bandpass import EnergyBandPass
 from ..utils   import BaseMemmapParallel, poisson_sample_fast, keyed_uniform
+from scipy.integrate import trapezoid
 
 Mpc2cm   = 3.085677581491367e+22 * 1e2
 kev2ergs = 1.60218e-9
@@ -240,7 +241,7 @@ class BaseA15LuminosityFunction:
         for i in range(z.size):
             
             dphidL = self.evaluate(Lrange, z[i])
-            out[i] = np.trapz(dphidL * np.power(Lrange, Lpower), log10L)
+            out[i] = trapezoid(dphidL * np.power(Lrange, Lpower), log10L)
 
         if out.size == 1: out = out[0]
         
@@ -388,8 +389,8 @@ class BaseIR:
         rband  = self.ref_bandpass.kernel(E)
         oband  = self.obs_bandpass.kernel(E)
 
-        numerator   = np.trapz(self.spectra(Erest, z) * oband / Erest, E)
-        denominator = np.trapz(self.spectra(E, z) * rband, E)
+        numerator   = trapezoid(self.spectra(Erest, z) * oband / Erest, E)
+        denominator = trapezoid(self.spectra(E, z) * rband, E)
 
         assert denominator >= 0, f"Normalizing by {denominator} in eval_single at z = {z}. This redshift has zero flux for your energy range."
         corr   = numerator / denominator

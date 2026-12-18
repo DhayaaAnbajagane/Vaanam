@@ -13,7 +13,7 @@ Test index:
     for the Taylor and bilinear remaps.
     test_lensed_cmb_taylor_no_deflection_is_exact: rays at pixel centres return the unlensed maps.
     test_shell_cls_ccl_adjacent_correlation: the CCL helper gives non-zero cross-spectra of adjacent
-    shells (zero in Limber). Skipped without pyccl.
+    shells (zero in Limber). Skipped without pyccl >= 3.
     test_derivative_maps_match_normal_coordinate_derivatives: covariant derivatives of rank 1-5 from
     spin transforms match a polynomial fit in geodesic normal coordinates.
     test_raytrace_taylor_has_no_interpolation_smoothing: with rays off the lens-map pixel centres,
@@ -42,8 +42,8 @@ def _lognormal_shells(nside, n_shells, amp = 5e-3, seed = 0, lmax = None):
     out  = []
     for i in range(n_shells):
         np.random.seed(seed + i)
-        d = np.expm1(hp.synfast(clg, nside, lmax = lmax, verbose = False) - sig2 / 2)
-        out.append(hp.alm2map(hp.map2alm(d, lmax = lmax, iter = 0, use_pixel_weights = True), nside, lmax = lmax, verbose = False)) #band-limit
+        d = np.expm1(hp.synfast(clg, nside, lmax = lmax) - sig2 / 2)
+        out.append(hp.alm2map(hp.map2alm(d, lmax = lmax, iter = 0, use_pixel_weights = True), nside, lmax = lmax)) #band-limit
     return np.array(out)
 
 
@@ -126,7 +126,7 @@ def test_conditional_sampler_spectra(tmp_path):
         a = [np.sqrt(A[0] * c)[L] * white()]
         for i in range(1, n_base):
             a.append(np.sqrt(A[i] / A[i - 1]) * r[L] * a[-1] + np.sqrt(A[i] * c * (1 - r**2))[L] * white())
-        base = np.array([np.expm1(hp.alm2map(a[i], nside, lmax = lmax, verbose = False) - np.sum((2 * ell[1:] + 1) / (4 * np.pi) * clg(i, i)[1:]) / 2)
+        base = np.array([np.expm1(hp.alm2map(a[i], nside, lmax = lmax) - np.sum((2 * ell[1:] + 1) / (4 * np.pi) * clg(i, i)[1:]) / 2)
                          for i in range(n_base)])
         S   = vnm.Kappa.ConditionalLognormalShells(cls, z_edges, n_base, OM, H, corr_length = 600., pixwin = False, seed = s)
         allsh = np.concatenate([base, S.process(base)])
@@ -162,7 +162,7 @@ def test_lensed_cmb_rigid_rotation(tmp_path):
         lensed = Lcmb.process(thb, phb, rho)
         alm    = [x.copy() for x in Lcmb.alms]
         hp.rotate_alm(alm, -np.pi / 2, a, np.pi / 2)
-        exact  = hp.alm2map(alm, nside, lmax = Lcmb.lmax, pol = True, verbose = False)
+        exact  = hp.alm2map(alm, nside, lmax = Lcmb.lmax, pol = True)
 
         for i in range(3):
             assert (lensed[i] - exact[i]).std() / exact[i].std() < tol, (kw, i)
@@ -183,6 +183,7 @@ def test_lensed_cmb_taylor_no_deflection_is_exact(tmp_path):
 
 def test_shell_cls_ccl_adjacent_correlation():
     ccl = pytest.importorskip("pyccl")
+    if int(ccl.__version__.split('.')[0]) < 3: pytest.skip("needs pyccl >= 3")
     cosmo = ccl.Cosmology(Omega_c = 0.25, Omega_b = 0.05, h = 0.7, n_s = 0.96, sigma8 = 0.8,
                           transfer_function = 'eisenstein_hu', matter_power_spectrum = 'halofit')
     z_edges = np.array([2.0, 2.06, 2.12, 2.18])
@@ -196,7 +197,11 @@ def test_shell_cls_ccl_adjacent_correlation():
 def test_derivative_maps_match_normal_coordinate_derivatives():
     """Symmetrised covariant derivatives from spin transforms vs a polynomial fit in geodesic normal coordinates."""
     from math import factorial
-    from scipy.special import sph_harm
+    try:
+        from scipy.special import sph_harm_y                 #scipy >= 1.15: (l, m, polar, azimuth)
+        Ylm = lambda m, l, ph, th: sph_harm_y(l, m, th, ph)
+    except ImportError:
+        from scipy.special import sph_harm as Ylm           #older scipy: (m, l, azimuth, polar)
     from Vaanam.Kappa.RayTracing import derivative_maps, _local_frame
 
     lmax, nside = 5, 8
@@ -207,7 +212,7 @@ def test_derivative_maps_match_normal_coordinate_derivatives():
     def psi_at(th, ph):
         out = 0
         for i in range(L.size):
-            t = psi[i] * sph_harm(M[i], L[i], ph, th)
+            t = psi[i] * Ylm(M[i], L[i], ph, th)
             out = out + (t.real if M[i] == 0 else 2 * t.real)
         return out
 
@@ -232,7 +237,7 @@ def test_raytrace_taylor_has_no_interpolation_smoothing(tmp_path):
     z_edges = np.array([0.0, 0.5, 1.0])
     dens    = np.zeros((2, hp.nside2npix(nside)))
     dens[0] = _lognormal_shells(nside, 1, amp = 0.03)[0]
-    dens[0] = hp.alm2map(hp.map2alm(dens[0], lmax = lmax, iter = 0, use_pixel_weights = True), nside, lmax = lmax, verbose = False)
+    dens[0] = hp.alm2map(hp.map2alm(dens[0], lmax = lmax, iter = 0, use_pixel_weights = True), nside, lmax = lmax)
     born = vnm.Kappa.MakeKappaShells(OM, H, -1, 0, z_edges, n_jobs = 2, tmp_path = str(tmp_path), verbose = 0).process(dens.copy())[1]
 
     err = {}

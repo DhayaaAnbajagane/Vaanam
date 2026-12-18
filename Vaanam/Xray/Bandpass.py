@@ -1,6 +1,7 @@
 import numpy as np
 from scipy import interpolate
 from astropy.io import fits
+from scipy.integrate import trapezoid
 
 __all__ = ['BaseResponseMatrix', 'ROSATResponseMatrix', 'eROSITAResponseMatrix', 'EnergyBandPass']
 
@@ -29,7 +30,7 @@ class BaseResponseMatrix:
         for i in range(out.size):
             weights = self.matrix((E_in[i] * tmp, self.E),)
             weights = weights * self.EnergyBandPass.w
-            out[i]  = np.trapz(weights, self.E)
+            out[i]  = trapezoid(weights, self.E)
 
         if len(out) == 1: out = out[0]
             
