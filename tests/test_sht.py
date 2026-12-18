@@ -1,3 +1,19 @@
+"""Tests for the spherical-harmonic transforms in ``utils/sht.py``.
+
+The ducc0 tests are skipped when ducc0 is not installed.
+
+Test index:
+    test_backend_switching: get/set_backend and the use_backend context manager, which restores
+    the previous backend even if its block raises.
+    test_healpy_backend_matches_healpy: the healpy backend is healpy with iter = 0 and pixel weights.
+    test_no_pixel_weights_below_nside_32: analysis below NSIDE 32 raises (no pixel weights exist).
+    test_ducc0_analysis_matches_healpy: ducc0 analysis with the HEALPix pixel weights equals healpy's,
+    for scalar and polarized maps with UNSEEN pixels, at NSIDE 32, 64 and 128.
+    test_ducc0_synthesis_matches_healpy: scalar, polarized, pixel-window, first-derivative and
+    spin 1-5 synthesis agree between backends.
+    test_ducc0_spectra_and_smoothing_match_healpy: anafast and smoothing agree between backends.
+"""
+
 import numpy as np
 import healpy as hp
 import pytest

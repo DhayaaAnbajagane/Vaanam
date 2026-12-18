@@ -1,4 +1,24 @@
-# tests/test_cmb_lensing.py
+"""Tests for the CMB-lensing modules: ``Kappa/ShellExtension.py``, ``Kappa/RayTracing.py``,
+``CMB/Lensing.py``, ``utils/lognormal.py`` and ``utils/shellspectra.py``.
+
+Test index:
+    test_lognormal_cl_roundtrip: Gaussian <-> lognormal spectrum transforms invert each other.
+    test_kappamap_matches_kappashells: the streaming Born map equals the last MakeKappaShells shell.
+    test_raytrace_zero_density: empty lens planes leave rays undeflected and kappa = 0.
+    test_raytrace_single_plane_is_born: with one lens plane, ray tracing is exactly Born and omega = 0.
+    test_raytrace_multiplane_close_to_born: several weak planes stay close to Born.
+    test_conditional_sampler_spectra: conditionally sampled shells reproduce the target auto- and
+    cross-spectra with the simulated (base) shells.
+    test_lensed_cmb_rigid_rotation: a rigid rotation written as a remapping matches healpy's rotation,
+    for the Taylor and bilinear remaps.
+    test_lensed_cmb_taylor_no_deflection_is_exact: rays at pixel centres return the unlensed maps.
+    test_shell_cls_ccl_adjacent_correlation: the CCL helper gives non-zero cross-spectra of adjacent
+    shells (zero in Limber). Skipped without pyccl.
+    test_derivative_maps_match_normal_coordinate_derivatives: covariant derivatives of rank 1-5 from
+    spin transforms match a polynomial fit in geodesic normal coordinates.
+    test_raytrace_taylor_has_no_interpolation_smoothing: with rays off the lens-map pixel centres,
+    the Taylor interpolation recovers Born to 2 per cent, against ~15 per cent for bilinear.
+"""
 
 import numpy as np
 import healpy as hp

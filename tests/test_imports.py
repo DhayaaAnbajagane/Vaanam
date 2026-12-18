@@ -1,4 +1,9 @@
-# tests/test_imports.py
+"""Import tests for the whole package.
+
+Test index:
+    test_explicit_module_imports: each public module and submodule imports cleanly.
+    test_walk_all_vaanam_modules_import_cleanly: every module found under Vaanam imports cleanly.
+"""
 
 import importlib
 import pkgutil
