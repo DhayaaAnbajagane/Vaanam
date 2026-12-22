@@ -143,7 +143,7 @@ class MakeLightconeShell(object):
 
         
         with joblib.parallel_backend("loky"):
-            jobs    = [joblib.delayed(self.single_run)(i, pos, *inds[i]) for i in np.arange(len(inds))]
+            jobs    = [joblib.delayed(self.single_run)(pos, *ind) for ind in inds]
             outputs = joblib.Parallel(n_jobs = self.njobs, verbose=10)(jobs)
 
             Ncounts = 0
@@ -198,6 +198,6 @@ class MakeLightconeShell(object):
 
         del r, mask
 
-        hpix = hp.pixelfunc.vec2pix(self.NSIDE, np.array([new_x, new_y, new_z]).T, nest = False)
+        hpix = hp.pixelfunc.vec2pix(self.NSIDE, new_x, new_y, new_z, nest = False)
 
         return hpix
